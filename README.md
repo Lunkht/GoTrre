@@ -1,4 +1,4 @@
-# GeoLan
+# GoTrre
 
 Carte du monde **autonome** (pays, frontières, côtes, routes et noms) générée avec **QGIS 4.2.2 / PyQGIS / GDAL**, avec **mode jour et nuit**, prête à être intégrée dans une application mobile ou bureau.
 

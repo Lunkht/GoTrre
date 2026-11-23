@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="fr" data-theme="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GoTrre — Tuiles vectorielles MapLibre</title>
+  <link rel="stylesheet" href="css/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    #map { height: 100%; }
+    #vtitle {
+      position: absolute; top: 12px; left: 12px; z-index: 2;
+      background: var(--panel); border-radius: 12px;
+      padding: 10px 14px; box-shadow: var(--shadow);
+      display: flex; align-items: center; gap: 12px;
+    }
+    #vtitle h1 { margin: 0; font-size: 15px; }
+    #vtitle p { margin: 3px 0 0; font-size: 11px; color: var(--muted); }
+    #vtheme { flex-shrink: 0; }
+    #verror {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 3; display: none; max-width: 90%;
+      background: #b3261e; color: #fff; border-radius: 10px;
+      padding: 10px 14px; font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="vtitle">
+    <div>
+      <h1>GoTrre · mode vectoriel</h1>
+      <p>MBTiles locales · MapLibre GL · zoom 0–7</p>
+    </div>
+    <button id="vtheme" class="btn btn-icon" type="button" title="Mode jour / nuit" aria-label="Basculer jour/nuit">☾</button>
+  </div>
+  <div id="verror"></div>
+
+  <script src="vendor/maplibre-gl.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const errorBox = document.getElementById('verror');
+      const themeBtn = document.getElementById('vtheme');
+      const stored = localStorage.getItem('gotrre-theme');
+      let theme = stored || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day');
+
+      function showError(message) {
+        errorBox.textContent = message;
+        errorBox.style.display = 'block';
+      }
+
+      const PALETTES = {
+        day: {
+          ocean: '#eaf3fb', land: '#d9e8f5', landOutline: '#9fb6c9',
+          coast: '#2f5f82', border: '#4d7799', road: '#d9822b',
+          roadCasing: '#8a4f16', label: '#163247', halo: '#ffffff'
+        },
+        night: {
+          ocean: '#08111c', land: '#1d2b3a', landOutline: '#3d5a73',
+          coast: '#8fc4e8', border: '#5d8aa8', road: '#f0b35a',
+          roadCasing: '#6b4a1e', label: '#e8f2fa', halo: '#0b1622'
+        }
+      };
+
+      function makeStyle(name) {
+        const c = PALETTES[name];
+        return {
+          version: 8,
+          name: 'GoTrre ' + name,
+          glyphs: '/glyphs/{fontstack}/{range}.pbf',
+          sources: {
+            world: {
+              type: 'vector',
+              url: '/tiles.json',
+              attribution: 'Données : Natural Earth'
+            }
+          },
+          layers: [
+            { id: 'ocean', type: 'background', paint: { 'background-color': c.ocean } },
+            {
+              id: 'countries', type: 'fill', source: 'world', 'source-layer': 'countries',
+              paint: { 'fill-color': c.land, 'fill-outline-color': c.landOutline, 'fill-opacity': 1 }
+            },
+            {
+              id: 'coastline', type: 'line', source: 'world', 'source-layer': 'coastline',
+              paint: {
+                'line-color': c.coast,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.6, 4, 1.4, 7, 2.2],
+                'line-opacity': 1
+              }
+            },
+            {
+              id: 'borders', type: 'line', source: 'world', 'source-layer': 'borders',
+              paint: {
+                'line-color': c.border,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.35, 4, 0.9, 7, 1.5],
+                'line-opacity': 0.9
+              }
+            },
+            {
+              id: 'roads-casing', type: 'line', source: 'world', 'source-layer': 'roads', minzoom: 3,
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: {
+                'line-color': c.roadCasing,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 5, 1.8, 7, 3.2],
+                'line-opacity': 0.55
+              }
+            },
+            {
+              id: 'roads', type: 'line', source: 'world', 'source-layer': 'roads', minzoom: 3,
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: {
+                'line-color': c.road,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.45, 5, 1.1, 7, 2.2],
+                'line-opacity': 0.92
+              }
+            },
+            {
+              id: 'country-names', type: 'symbol', source: 'world', 'source-layer': 'labels',
+              layout: {
+                'text-field': ['coalesce', ['get', 'name_fr'], ['get', 'name']],
+                'text-font': ['Noto Sans Regular'],
+                'text-size': ['interpolate', ['linear'], ['zoom'], 2, 10, 5, 14],
+                'text-allow-overlap': false
+              },
+              paint: {
+                'text-color': c.label,
+                'text-halo-color': c.halo,
+                'text-halo-width': 1.2
+              }
+            }
+          ]
+        };
+      }
+
+      const map = new maplibregl.Map({
+        container: 'map',
+        style: makeStyle(theme),
+        center: [0, 18],
+        zoom: 2,
+        minZoom: 0,
+        maxZoom: 7,
+        attributionControl: true
+      });
+
+      map.addControl(new maplibregl.NavigationControl(), 'top-right');
+      map.addControl(new maplibregl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true },
+        trackUserLocation: true,
+        showAccuracyCircle: true
+      }), 'top-right');
+      map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+      function applyTheme(next, persist) {
+        theme = next === 'night' ? 'night' : 'day';
+        document.documentElement.dataset.theme = theme;
+        themeBtn.textContent = theme === 'day' ? '☾' : '☀';
+        themeBtn.title = theme === 'day' ? 'Passer en mode nuit' : 'Passer en mode jour';
+        if (persist) localStorage.setItem('geolan-theme', theme);
+        map.setStyle(makeStyle(theme));
+      }
+
+      themeBtn.addEventListener('click', function () {
+        applyTheme(theme === 'day' ? 'night' : 'day', true);
+      });
+
+      const popup = new maplibregl.Popup({ closeButton: true, maxWidth: '260px' });
+      map.on('click', function (event) {
+        if (!map.getLayer('countries')) return;
+        const features = map.queryRenderedFeatures(event.point, { layers: ['countries'] });
+        if (!features.length) return;
+        const props = features[0].properties;
+        const html = '<strong>' + (props.name_fr || props.name || '') + '</strong><br>' +
+          (props.name && props.name !== props.name_fr ? props.name + '<br>' : '') +
+          'ISO : ' + (props.iso_a2 || '—') + ' / ' + (props.iso_a3 || '—') + '<br>' +
+          'Continent : ' + (props.continent || '—') + '<br>' +
+          'Population (est.) : ' + Number(props.pop_est || 0).toLocaleString('fr-FR');
+        popup.setLngLat(event.lngLat).setHTML(html).addTo(map);
+      });
+      map.on('mousemove', function (event) {
+        if (!map.getLayer('countries')) return;
+        map.getCanvas().style.cursor =
+          map.queryRenderedFeatures(event.point, { layers: ['countries'] }).length ? 'pointer' : '';
+      });
+      map.on('error', function (event) {
+        showError('Erreur MapLibre : ' + (event.error && event.error.message ? event.error.message : 'inconnue'));
+      });
+
+      applyTheme(theme, false);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr" data-theme="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GoTrre — Carte du monde</title>
+  <link rel="stylesheet" href="css/leaflet.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <h1>GoTrre</h1>
+          <p>Carte du monde · pays, routes et géolocalisation</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="theme" class="btn btn-icon" type="button" title="Mode jour / nuit" aria-label="Basculer jour/nuit">☾</button>
+        <button id="locate" class="btn btn-primary" type="button" title="Afficher ma position">
+          <span class="icon" aria-hidden="true">☾</span><span class="label"></span>
+        </button>
+        <button id="reset" class="btn" type="button" title="Revenir à la vue monde">Monde entier</button>
+      </div>
+    </header>
+
+    <main id="layout">
+      <aside id="sidebar">
+        <section class="card">
+          <label class="field-label" for="search">Rechercher un pays</label>
+          <div class="search-row">
+            <input id="search" list="countries-list" type="search" placeholder="France, Canada…" autocomplete="off">
+            <datalist id="countries-list"></datalist>
+            <button id="search-go" class="btn btn-icon" type="button" aria-label="Rechercher">⌕</button>
+          </div>
+          <p id="status" class="status">Chargement des données…</p>
+        </section>
+
+        <section class="card" id="info-card">
+          <h2 id="info-title">Informations</h2>
+          <p class="muted">Cliquez sur un pays pour voir ses informations.</p>
+          <dl id="info-details" hidden>
+            <div><dt>Nom</dt><dd id="info-name"></dd></div>
+            <div><dt>Nom local</dt><dd id="info-local"></dd></div>
+            <div><dt>Code ISO</dt><dd id="info-iso"></dd></div>
+            <div><dt>Continent</dt><dd id="info-continent"></dd></div>
+            <div><dt>Population (est.)</dt><dd id="info-pop"></dd></div>
+            <div><dt>Coordonnées</dt><dd id="info-coords"></dd></div>
+          </dl>
+        </section>
+
+        <section class="card">
+          <h2>Couches</h2>
+          <label class="switch"><input id="toggle-borders" type="checkbox" checked><span>Frontières</span></label>
+          <label class="switch"><input id="toggle-coastline" type="checkbox" checked><span>Côtes</span></label>
+          <label class="switch"><input id="toggle-roads" type="checkbox" checked><span>Routes</span></label>
+          <label class="switch"><input id="toggle-labels" type="checkbox" checked><span>Noms des pays</span></label>
+        </section>
+
+        <section class="card legend">
+          <h2>Légende</h2>
+          <div><span class="swatch land"></span> Pays</div>
+          <div><span class="swatch coast"></span> Côtes</div>
+          <div><span class="swatch border"></span> Frontières</div>
+          <div><span class="swatch road"></span> Routes principales</div>
+          <div><span class="swatch position"></span> Ma position</div>
+          <p class="muted tiny">Données : Natural Earth (domaine public). Projection WGS84.</p>
+        </section>
+      </aside>
+
+      <div id="map" role="application" aria-label="Carte du monde interactive"></div>
+    </main>
+  </div>
+
+  <script src="vendor/leaflet.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
