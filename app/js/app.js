@@ -211,6 +211,7 @@
 
   makePane('linesPane', 405);
   makePane('roadsPane', 410);
+  makePane('routePane', 420);
   makePane('placesPane', 430);
 
   const linesRenderer = L.canvas({ pane: 'linesPane', padding: 0.5 });
@@ -228,6 +229,14 @@
   const locateBtn = byId('locate');
   const themeBtn = byId('theme');
   const satelliteBtn = byId('satellite');
+  const routeAssistantBtn = byId('route-assistant');
+  const routeCard = byId('route-card');
+  const routeOriginEl = byId('route-origin');
+  const routeDestinationEl = byId('route-destination');
+  const routeResultEl = byId('route-result');
+  const routeGoBtn = byId('route-go');
+  const routeClearBtn = byId('route-clear');
+  const routeModeBtns = Array.prototype.slice.call(document.querySelectorAll('.route-mode'));
   const menuToggleBtn = byId('menu-toggle');
   const menuBackdropEl = byId('menu-backdrop');
   const sidebarEl = byId('sidebar');
@@ -298,6 +307,10 @@
   let majorLabels = null;
   let minorLabels = null;
   let selectedLayer = null;
+  let countriesData = null;
+  let labelsData = null;
+  let selectedDestination = null;
+  let pendingSearch = null;
 
   let baseLayer = null;
   let labelsRaster = null;
@@ -309,14 +322,22 @@
   let watchId = null;
   let userMarker = null;
   let accuracyCircle = null;
+  let lastPosition = null;
+
+  let routeMode = 'driving';
+  let routeLayer = null;
+  let routeToken = 0;
+  let searchToken = 0;
 
   /* ------------------------------------------------------------------ */
   /*  Utilitaires                                                       */
   /* ------------------------------------------------------------------ */
 
-  function setStatus(message, kind) {
+  function setStatus(message, kind, sticky) {
     statusEl.textContent = message;
     statusEl.className = 'status' + (kind ? ' ' + kind : '');
+    if (sticky) statusEl.dataset.sticky = '1';
+    else delete statusEl.dataset.sticky;
   }
 
   function escapeHtml(value) {
@@ -329,12 +350,50 @@
     return String(value || '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
+      .replace(/['’`]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
       .toLowerCase();
+  }
+
+  function compact(value) {
+    return normalize(value).replace(/[^a-z0-9]/g, '');
+  }
+
+  function wrapLng(lng) {
+    return ((Number(lng) + 180) % 360 + 360) % 360 - 180;
   }
 
   function formatNumber(value) {
     if (value == null) return '—';
     return new Intl.NumberFormat('fr-FR').format(value);
+  }
+
+  function formatDistance(metres) {
+    if (!isFinite(metres)) return '—';
+    if (metres < 1000) return Math.round(metres) + ' m';
+    return (metres / 1000).toFixed(metres < 10000 ? 1 : 0) + ' km';
+  }
+
+  function formatDuration(seconds) {
+    if (!isFinite(seconds)) return '—';
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return minutes + ' min';
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? hours + ' h ' + String(rest).padStart(2, '0') : hours + ' h';
+  }
+
+  function straightDistance(a, b) {
+    const radius = 6371000;
+    const toRad = Math.PI / 180;
+    const dLat = (b[1] - a[1]) * toRad;
+    const dLng = (b[0] - a[0]) * toRad;
+    const lat1 = a[1] * toRad;
+    const lat2 = b[1] * toRad;
+    const h = Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+    return 2 * radius * Math.asin(Math.sqrt(h));
   }
 
   function removeLayer(layer) {
@@ -356,9 +415,10 @@
   }
 
   // Message (limité à une fois toutes les 8 s) quand des tuiles en ligne n'arrivent pas.
+  // Ne remplace pas un résultat de recherche ou d'itinéraire déjà affiché.
   let tileErrorTimer = null;
   function reportTileError() {
-    if (tileErrorTimer) return;
+    if (tileErrorTimer || statusEl.dataset.sticky === '1') return;
     tileErrorTimer = setTimeout(function () { tileErrorTimer = null; }, 8000);
     setStatus('Tuiles en ligne indisponibles — vérifiez la connexion. Le fond « Carte » fonctionne hors ligne.', 'error');
   }
@@ -851,6 +911,68 @@
       : '—';
   }
 
+  function clearCountrySelection() {
+    if (selectedLayer) selectedLayer.setStyle(countryStyles().land);
+    selectedLayer = null;
+  }
+
+  function showPlaceInfo(place) {
+    byId('info-details').hidden = false;
+    byId('info-hint').hidden = true;
+    byId('info-title').textContent = place.label || place.name;
+    byId('info-name').textContent = place.name || '—';
+    byId('info-local').textContent = place.country || '—';
+    byId('info-iso').textContent = place.countrycode || '—';
+    byId('info-continent').textContent = place.state || '—';
+    byId('info-pop').textContent = '—';
+    byId('info-coords').textContent =
+      place.lat.toFixed(2) + '°, ' + place.lng.toFixed(2) + '°';
+  }
+
+  function updateRouteDestination() {
+    if (!selectedDestination) {
+      routeDestinationEl.textContent = 'Aucune sélection';
+      byId('route-hint').textContent =
+        'Sélectionnez un pays ou une ville, puis calculez depuis votre position.';
+      return;
+    }
+    routeDestinationEl.textContent = selectedDestination.name;
+    byId('route-hint').textContent =
+      'Itinéraire depuis votre position jusqu’à la destination sélectionnée.';
+  }
+
+  function setDestination(name, lat, lng, hint) {
+    selectedDestination = {
+      name: name,
+      lat: Number(lat),
+      lng: wrapLng(lng)
+    };
+    routeDestinationEl.textContent = name;
+    byId('route-hint').textContent = hint ||
+      'Itinéraire depuis votre position jusqu’à la destination sélectionnée.';
+    routeResultEl.textContent = '';
+  }
+
+  function labelPointFor(props) {
+    if (!labelsData || !props) return null;
+    const fid = String(props.fid);
+    return labelsData.features.find(function (f) {
+      return String(f.properties.fid) === fid;
+    }) || labelsData.features.find(function (f) {
+      return f.properties.iso_a3 && f.properties.iso_a3 === props.iso_a3;
+    }) || null;
+  }
+
+  function setCountryDestination(props, fallback) {
+    const label = labelPointFor(props);
+    const coords = label && label.geometry && label.geometry.coordinates;
+    const lat = coords ? Number(coords[1]) : (fallback && fallback.lat);
+    const lng = coords ? Number(coords[0]) : (fallback && fallback.lng);
+    if (isFinite(lat) && isFinite(lng)) {
+      setDestination(props.name_fr || props.name || 'Pays', lat, lng);
+    }
+  }
+
   function selectLayer(layer) {
     const styles = countryStyles();
     if (selectedLayer && selectedLayer !== layer) selectedLayer.setStyle(styles.land);
@@ -858,45 +980,127 @@
     if (layer) {
       layer.setStyle(styles.highlight);
       if (layer.bringToFront) layer.bringToFront();
-      showCountryInfo(layer.feature.properties, layer.getBounds().getCenter());
+      const center = layer.getBounds().getCenter();
+      showCountryInfo(layer.feature.properties, center);
+      setCountryDestination(layer.feature.properties, center);
     }
   }
 
-  function findCountry(query) {
-    const needle = normalize(query.trim());
-    if (!needle || !countriesLayer) return null;
+  function countryKeys(feature) {
+    const p = feature.properties || {};
+    return [p.name_fr, p.name, p.admin, p.iso_a2, p.iso_a3]
+      .filter(Boolean)
+      .map(compact);
+  }
+
+  function findCountryFeature(query) {
+    if (!countriesData) return null;
+    const needle = compact(query);
+    if (!needle) return null;
+    const features = countriesData.features;
+    const exact = features.find(function (feature) {
+      return countryKeys(feature).some(function (key) { return key === needle; });
+    });
+    if (exact) return exact;
+    const partial = features.filter(function (feature) {
+      return countryKeys(feature).some(function (key) { return key.includes(needle); });
+    });
+    if (!partial.length) return null;
+    partial.sort(function (a, b) {
+      const nameA = compact(a.properties.name_fr || a.properties.name).length;
+      const nameB = compact(b.properties.name_fr || b.properties.name).length;
+      return nameA - nameB;
+    });
+    return partial[0];
+  }
+
+  function countryLayerForFeature(feature) {
+    if (!feature || !countriesLayer) return null;
+    const fid = String(feature.properties.fid);
     let found = null;
     eachCountryLayer(function (layer) {
-      const props = layer.feature.properties;
-      if (found) return;
-      if ([props.name_fr, props.name, props.admin, props.iso_a2, props.iso_a3]
-        .some(function (value) { return normalize(value) === needle; })) {
-        found = layer;
-      }
+      if (!found && layer.feature && String(layer.feature.properties.fid) === fid) found = layer;
     });
-    if (!found) {
-      eachCountryLayer(function (layer) {
-        const props = layer.feature.properties;
-        if (found) return;
-        if ([props.name_fr, props.name, props.admin]
-          .some(function (value) { return normalize(value).includes(needle); })) {
-          found = layer;
-        }
-      });
-    }
     return found;
   }
 
+  function geocodePlace(query) {
+    const url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(query) +
+      '&limit=1&lang=fr';
+    return fetch(url).then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    }).then(function (data) {
+      const feature = data && data.features && data.features[0];
+      if (!feature || !feature.geometry) return null;
+      const p = feature.properties || {};
+      const name = p.name || p.city || p.town || p.village || query;
+      const label = [name, p.state, p.country].filter(Boolean).join(', ');
+      const type = p.osm_value || p.type || '';
+      return {
+        name: name,
+        label: label,
+        country: p.country || '',
+        countrycode: p.countrycode || '',
+        state: p.state || '',
+        lat: Number(feature.geometry.coordinates[1]),
+        lng: wrapLng(feature.geometry.coordinates[0]),
+        zoom: /city|town|village|place/.test(type) ? 11 : 6
+      };
+    });
+  }
+
   function doSearch() {
-    const layer = findCountry(searchEl.value);
-    if (!layer) {
-      setStatus('Pays introuvable : ' + searchEl.value, 'error');
+    const query = searchEl.value.trim();
+    if (!query) {
+      setStatus('Saisissez un pays ou une ville.', 'error', true);
       return;
     }
-    selectLayer(layer);
-    map.flyToBounds(layer.getBounds().pad(0.25), { duration: 0.8, maxZoom: 7 });
-    setStatus('Pays trouvé : ' + (layer.feature.properties.name_fr || layer.feature.properties.name), 'ok');
-    if (mobileQuery.matches) setMenuOpen(false, false);
+    if (!countriesData) {
+      pendingSearch = query;
+      setStatus('Chargement des pays… votre recherche sera lancée ensuite.');
+      return;
+    }
+
+    const feature = findCountryFeature(query);
+    if (feature) {
+      const layer = countryLayerForFeature(feature);
+      const name = feature.properties.name_fr || feature.properties.name;
+      if (layer) {
+        selectLayer(layer);
+        map.flyToBounds(layer.getBounds().pad(0.25), { duration: 0.8, maxZoom: 7 });
+      } else {
+        const label = labelPointFor(feature.properties);
+        const fallback = label && label.geometry
+          ? L.latLng(label.geometry.coordinates[1], label.geometry.coordinates[0])
+          : null;
+        showCountryInfo(feature.properties, fallback);
+        setCountryDestination(feature.properties, fallback);
+        if (fallback) map.flyTo(fallback, 5, { duration: 0.8 });
+      }
+      setStatus('Pays trouvé : ' + name, 'ok', true);
+      if (mobileQuery.matches) setMenuOpen(false, false);
+      return;
+    }
+
+    const token = ++searchToken;
+    setStatus('Recherche en ligne : ' + query + '…', null, true);
+    geocodePlace(query).then(function (place) {
+      if (token !== searchToken) return;
+      if (!place) {
+        setStatus('Aucun pays ni ville trouvé : ' + query, 'error', true);
+        return;
+      }
+      clearCountrySelection();
+      setDestination(place.name, place.lat, place.lng);
+      showPlaceInfo(place);
+      map.flyTo([place.lat, place.lng], place.zoom, { duration: 0.8 });
+      setStatus('Lieu trouvé : ' + place.label, 'ok', true);
+      if (mobileQuery.matches) setMenuOpen(false, false);
+    }).catch(function (error) {
+      if (token !== searchToken) return;
+      setStatus('Recherche en ligne indisponible — ' + error.message, 'error', true);
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -910,8 +1114,7 @@
     locateBtn.setAttribute('aria-label', label);
   }
 
-  function onPosition(position) {
-    const coords = position.coords;
+  function showUserPosition(coords, fly) {
     const latlng = [coords.latitude, coords.longitude];
     const color = THEMES[theme].position;
     if (!userMarker) {
@@ -935,20 +1138,54 @@
       userMarker.setLatLng(latlng);
       accuracyCircle.setLatLng(latlng).setRadius(coords.accuracy || 0);
     }
-    if (!map.getBounds().pad(-0.15).contains(latlng)) {
+    if (fly && !map.getBounds().pad(-0.15).contains(latlng)) {
       map.flyTo(latlng, Math.max(map.getZoom(), 9), { duration: 1 });
     }
-    setStatus('Position reçue · précision ~' + Math.round(coords.accuracy) + ' m', 'ok');
   }
 
-  function onPositionError(error) {
+  function updateRouteOrigin() {
+    if (!lastPosition) {
+      routeOriginEl.textContent = 'Position à autoriser';
+      return;
+    }
+    const coords = lastPosition.coords;
+    routeOriginEl.textContent = coords.latitude.toFixed(2) + '°, ' +
+      coords.longitude.toFixed(2) + '° · ~' + Math.round(coords.accuracy) + ' m';
+  }
+
+  function onPosition(position) {
+    lastPosition = position;
+    showUserPosition(position.coords, true);
+    updateRouteOrigin();
+    setStatus('Position reçue · précision ~' + Math.round(position.coords.accuracy) + ' m', 'ok', true);
+  }
+
+  function positionErrorMessage(error) {
     const messages = {
       1: 'Autorisation de géolocalisation refusée.',
       2: 'Position indisponible.',
       3: 'Délai de géolocalisation dépassé.'
     };
-    setStatus(messages[error.code] || 'Erreur de géolocalisation.', 'error');
+    return messages[error && error.code] || 'Erreur de géolocalisation.';
+  }
+
+  function onPositionError(error) {
+    setStatus(positionErrorMessage(error), 'error', true);
     stopWatching();
+  }
+
+  function getPosition() {
+    if (lastPosition) return Promise.resolve(lastPosition);
+    if (!navigator.geolocation) {
+      return Promise.reject(new Error('Géolocalisation non prise en charge par ce navigateur.'));
+    }
+    return new Promise(function (resolve, reject) {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 15000
+      });
+    });
   }
 
   function stopWatching() {
@@ -979,6 +1216,152 @@
   });
 
   /* ------------------------------------------------------------------ */
+  /*  Assistance de trajet                                              */
+  /* ------------------------------------------------------------------ */
+
+  function clearRoute(notify) {
+    routeToken++;
+    if (routeLayer) map.removeLayer(routeLayer);
+    routeLayer = null;
+    routeResultEl.textContent = '';
+    if (notify) setStatus('Tracé effacé.');
+  }
+
+  function drawRoute(coordinates, position, destination) {
+    if (routeLayer) map.removeLayer(routeLayer);
+    const group = L.layerGroup();
+    const line = L.polyline(coordinates.map(function (c) { return [c[1], c[0]]; }), {
+      pane: 'routePane',
+      color: '#b23a3a',
+      weight: 5,
+      opacity: 0.92,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false
+    });
+    line.addTo(group);
+
+    L.circleMarker([position.coords.latitude, position.coords.longitude], {
+      radius: 5,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: '#b23a3a',
+      fillOpacity: 1
+    }).bindTooltip('Départ', { permanent: true, direction: 'top' }).addTo(group);
+
+    L.circleMarker([destination.lat, destination.lng], {
+      radius: 6,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: '#b23a3a',
+      fillOpacity: 1
+    }).bindTooltip(destination.name, { permanent: true, direction: 'top' }).addTo(group);
+
+    routeLayer = group.addTo(map);
+    return line;
+  }
+
+  function routeUrl(start, end) {
+    if (routeMode === 'foot') {
+      return 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' +
+        start + ';' + end +
+        '?overview=full&geometries=geojson&alternatives=false&steps=false';
+    }
+    return 'https://router.project-osrm.org/route/v1/driving/' +
+      start + ';' + end +
+      '?overview=full&geometries=geojson&alternatives=false&steps=false';
+  }
+
+  function calculateRoute() {
+    if (!selectedDestination) {
+      setStatus('Sélectionnez d’abord un pays ou une ville à atteindre.', 'error', true);
+      return;
+    }
+    const token = ++routeToken;
+    routeGoBtn.disabled = true;
+    routeResultEl.textContent = 'Localisation en cours…';
+    setStatus('Préparation de l’itinéraire…', null, true);
+
+    getPosition().then(function (position) {
+      if (token !== routeToken) return;
+      lastPosition = position;
+      showUserPosition(position.coords, false);
+      updateRouteOrigin();
+
+      const destination = selectedDestination;
+      const start = [position.coords.longitude, position.coords.latitude];
+      const end = [destination.lng, destination.lat];
+      if (straightDistance(start, end) < 30) {
+        routeResultEl.textContent = 'Vous êtes déjà à destination.';
+        setStatus('Position et destination confondues.', 'ok', true);
+        return null;
+      }
+
+      routeResultEl.textContent = 'Calcul de l’itinéraire ' +
+        (routeMode === 'foot' ? 'piéton' : 'routier') + '…';
+      return fetch(routeUrl(start.join(','), end.join(',')))
+        .then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.json();
+        })
+        .then(function (data) {
+          if (token !== routeToken) return;
+          if (data.code !== 'Ok' || !data.routes || !data.routes.length) {
+            throw new Error('aucun itinéraire disponible');
+          }
+          const route = data.routes[0];
+          const geometry = route.geometry && route.geometry.coordinates;
+          if (!geometry || geometry.length < 2) throw new Error('tracé incomplet');
+
+          const line = drawRoute(geometry, position, destination);
+          const mode = routeMode === 'foot' ? 'À pied' : 'Voiture';
+          const accuracy = isFinite(position.coords.accuracy)
+            ? ' · départ ~' + Math.round(position.coords.accuracy) + ' m'
+            : '';
+          routeResultEl.innerHTML = '<strong>' + formatDistance(route.distance) + '</strong> · ' +
+            formatDuration(route.duration) + ' · ' + mode + accuracy;
+          setStatus('Itinéraire calculé : ' + formatDistance(route.distance) + ', ' +
+            formatDuration(route.duration) + '.', 'ok', true);
+          map.flyToBounds(line.getBounds().pad(0.12), { duration: 0.9, maxZoom: 13 });
+        });
+    }).catch(function (error) {
+      if (token !== routeToken) return;
+      const message = error && error.code
+        ? positionErrorMessage(error)
+        : (error && error.message ? error.message : 'erreur inconnue');
+      routeResultEl.textContent = 'Itinéraire indisponible : ' + message + '.';
+      routeResultEl.classList.add('error');
+      setStatus('Impossible de calculer l’itinéraire — ' + message, 'error', true);
+    }).then(function () {
+      if (token === routeToken) {
+        routeGoBtn.disabled = false;
+        routeResultEl.classList.remove('error');
+      }
+    });
+  }
+
+  function openRouteAssistant() {
+    if (mobileQuery.matches && !isMenuOpen()) setMenuOpen(true, false);
+    routeCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    routeCard.classList.add('attention');
+    setTimeout(function () { routeCard.classList.remove('attention'); }, 1600);
+
+    if (!lastPosition && navigator.geolocation) {
+      setStatus('Localisation en cours pour le trajet…', null, true);
+      getPosition().then(function (position) {
+        lastPosition = position;
+        showUserPosition(position.coords, false);
+        updateRouteOrigin();
+        setStatus('Position prête · précision ~' + Math.round(position.coords.accuracy) + ' m', 'ok', true);
+      }).catch(function (error) {
+        setStatus(error && error.code ? positionErrorMessage(error) : error.message, 'error', true);
+      });
+    } else {
+      setStatus('Assistance de trajet prête.', null, true);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /*  Événements                                                        */
   /* ------------------------------------------------------------------ */
 
@@ -986,15 +1369,18 @@
     applyTheme(theme === 'day' ? 'night' : 'day', true);
   });
 
-  byId('reset').addEventListener('click', function () {
-    stopWatching();
-    if (selectedLayer) selectedLayer.setStyle(countryStyles().land);
-    selectedLayer = null;
-    byId('info-details').hidden = true;
-    byId('info-hint').hidden = false;
-    byId('info-title').textContent = 'Informations';
-    map.flyTo([18, 0], 2, { duration: 0.8 });
-    setStatus('Vue monde entier.');
+  routeAssistantBtn.addEventListener('click', openRouteAssistant);
+  routeGoBtn.addEventListener('click', calculateRoute);
+  routeClearBtn.addEventListener('click', function () { clearRoute(true); });
+  routeModeBtns.forEach(function (button) {
+    button.addEventListener('click', function () {
+      routeMode = button.dataset.mode;
+      routeModeBtns.forEach(function (candidate) {
+        const active = candidate === button;
+        candidate.classList.toggle('active', active);
+        candidate.setAttribute('aria-pressed', String(active));
+      });
+    });
   });
 
   byId('search-go').addEventListener('click', doSearch);
@@ -1019,6 +1405,8 @@
   applyTheme(theme, false);
   applyAllLayers();
   updateControls();
+  updateRouteOrigin();
+  updateRouteDestination();
 
   /* ------------------------------------------------------------------ */
   /*  Chargement des données                                            */
@@ -1038,6 +1426,8 @@
     loadJson('data/coastline.geojson')
   ]).then(function (data) {
     const palette = THEMES[theme];
+    countriesData = data[0];
+    labelsData = data[2];
 
     coastlineLayer = wrappedGeoJson(data[3], {
       interactive: false,
@@ -1089,7 +1479,14 @@
 
     map.attributionControl.addAttribution('Données : Natural Earth');
     updateVisibility();
-    setStatus(data[0].features.length + ' pays chargés.', 'ok');
+    if (pendingSearch) {
+      const query = pendingSearch;
+      pendingSearch = null;
+      searchEl.value = query;
+      doSearch();
+    } else {
+      setStatus(data[0].features.length + ' pays chargés.', 'ok');
+    }
   }).catch(function (error) {
     setStatus('Impossible de charger les données. Lancez le serveur local (voir README) — ' + error.message, 'error');
   });

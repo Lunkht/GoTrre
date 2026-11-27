@@ -144,12 +144,16 @@ select {
   text-shadow: 0 0 2px var(--halo), 0 0 5px var(--halo);
 }
 
-.brand-text h1 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
+.brand-logo {
+  display: block;
+  width: 132px;
+  height: auto;
+  filter: drop-shadow(0 0 1px var(--halo)) drop-shadow(0 0 4px var(--halo));
+}
+
+:root[data-theme="night"] .brand-logo,
+:root[data-base="satellite"] .brand-logo {
+  filter: invert(1) drop-shadow(0 0 1px var(--halo)) drop-shadow(0 0 4px var(--halo));
 }
 
 .brand-text p {
@@ -369,7 +373,7 @@ select {
   overflow-y: auto;
   overflow-x: hidden;
   z-index: 500;
-  background: transparent;
+  background: var(--bg);
   scrollbar-width: thin;
   transition: margin-left .28s cubic-bezier(.16, 1, .3, 1), transform .28s cubic-bezier(.16, 1, .3, 1), opacity .22s ease;
 }
@@ -826,6 +830,10 @@ kbd {
     right: 10px;
   }
 
+  .brand-logo {
+    width: 116px;
+  }
+
   .brand-text p,
   .btn .label,
   .btn-secondary {
@@ -874,5 +882,316 @@ kbd {
   .btn-menu .bar,
   .menu-backdrop {
     transition: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Menu façon tableau de bord « Delivery Tracking » : panneau charbon,
+   cartes compactes, libellés courts et accent rouge.
+   -------------------------------------------------------------------------- */
+:root {
+  --menu-bg: #141414;
+  --menu-panel: #1d1d1d;
+  --menu-panel-alt: #242424;
+  --menu-border: #333333;
+  --menu-text: #ece6dd;
+  --menu-muted: #a39b91;
+  --menu-accent: #b23a3a;
+}
+
+#sidebar {
+  width: 340px;
+  flex-basis: 340px;
+  margin: calc(76px + env(safe-area-inset-top, 0px)) 0 18px 14px;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--topbar-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(178, 58, 58, .75) rgba(255, 255, 255, .06);
+}
+
+#sidebar::-webkit-scrollbar {
+  width: 8px;
+}
+
+#sidebar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, .06);
+  border-radius: 8px;
+  margin: 8px 0;
+}
+
+#sidebar::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #b23a3a, #7d2424);
+  border: 2px solid rgba(0, 0, 0, .25);
+  border-radius: 8px;
+}
+
+#sidebar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #d24a4a, #9a2f2f);
+}
+
+#sidebar .card {
+  background: transparent;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
+  box-shadow: none;
+}
+
+#sidebar #info-card {
+  background: var(--panel);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow);
+}
+
+#sidebar .card h2 {
+  margin: 0 0 9px;
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+#sidebar .field-label,
+#sidebar .switch-text,
+#sidebar .basemap-name,
+#sidebar dd {
+  color: var(--text);
+}
+
+#sidebar .muted,
+#sidebar .basemap-sub,
+#sidebar .hint,
+#sidebar dt,
+#sidebar .sidebar-foot,
+#sidebar .status {
+  color: var(--muted);
+}
+
+#sidebar .search-row input,
+#sidebar .select-input {
+  background: var(--menu-panel-alt);
+  border-color: var(--menu-border);
+  color: var(--menu-text);
+  border-radius: 6px;
+}
+
+#sidebar .search-row input:focus,
+#sidebar .select-input:focus {
+  border-color: var(--menu-accent);
+  box-shadow: 0 0 0 2px rgba(178, 58, 58, .25);
+}
+
+#sidebar #search-go {
+  color: var(--menu-accent);
+}
+
+/* Assistance de trajet */
+#route-card {
+  scroll-margin-top: calc(90px + env(safe-area-inset-top, 0px));
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+#route-card.attention {
+  border-color: var(--menu-accent);
+  box-shadow: 0 0 0 2px rgba(178, 58, 58, .22);
+}
+
+.route-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 8px;
+  margin: 8px 0 10px;
+  font-size: 11px;
+}
+
+.route-summary .route-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.route-summary > span:nth-child(even) {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-modes {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.route-mode {
+  flex: 1;
+  padding: 7px 6px;
+  background: transparent;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.route-mode:hover {
+  border-color: var(--menu-accent);
+}
+
+.route-mode.active {
+  background: rgba(178, 58, 58, .14);
+  border-color: var(--menu-accent);
+  color: var(--menu-accent);
+}
+
+.route-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#route-go {
+  flex: 1;
+  padding: 8px 10px;
+  font-size: 11px;
+}
+
+#route-go:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.route-result {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.route-result strong {
+  color: var(--text);
+}
+
+.route-result.error {
+  color: var(--text);
+  font-weight: 600;
+}
+
+#sidebar .status.error,
+#sidebar .status.ok,
+:root[data-theme="night"] #sidebar .status.error,
+:root[data-theme="night"] #sidebar .status.ok {
+  color: var(--text);
+}
+
+#sidebar .badge {
+  background: transparent;
+  border-color: var(--card-border);
+  color: var(--muted);
+  border-radius: 4px;
+  font-size: 9px;
+  letter-spacing: .06em;
+}
+
+#sidebar .badge-online {
+  border-color: var(--menu-accent);
+  color: var(--menu-accent);
+  background: rgba(178, 58, 58, .12);
+}
+
+#sidebar .basemap-option {
+  background: transparent;
+  border-color: var(--card-border);
+  border-radius: 6px;
+}
+
+#sidebar .basemap-option:hover {
+  border-color: var(--menu-accent);
+}
+
+#sidebar .basemap-option[aria-checked="true"] {
+  border-color: var(--menu-accent);
+  box-shadow: inset 0 0 0 1px var(--menu-accent), 0 0 0 1px rgba(178, 58, 58, .35);
+}
+
+#sidebar .swatch {
+  height: 42px;
+  border-radius: 5px;
+}
+
+#sidebar .layer-row {
+  background: transparent;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+}
+
+#sidebar .card-header-row + .layer-row {
+  padding-top: 9px;
+}
+
+#sidebar .layer-row:last-of-type {
+  border-bottom: 1px solid var(--card-border);
+  padding-bottom: 9px;
+  margin-bottom: 0;
+}
+
+#sidebar .switch input,
+#sidebar .range-input {
+  accent-color: var(--menu-accent);
+}
+
+#sidebar .btn-text-action {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .04em;
+}
+
+#sidebar .btn-text-action:hover {
+  color: var(--menu-accent);
+}
+
+#sidebar dl div {
+  border-bottom-color: var(--card-border);
+}
+
+#sidebar kbd {
+  border-color: var(--card-border);
+  color: var(--text);
+}
+
+#app.sidebar-closed #sidebar {
+  margin-left: -354px;
+  opacity: 0;
+}
+
+@media (max-width: 820px) {
+  #sidebar {
+    position: fixed;
+    top: calc(76px + env(safe-area-inset-top, 0px));
+    bottom: 10px;
+    left: 10px;
+    width: calc(88% - 20px);
+    max-width: 350px;
+    height: auto;
+    margin: 0;
+    background: var(--bg);
+    border: 1px solid var(--topbar-border);
+    border-radius: 14px;
+  }
+
+  #app.sidebar-closed #sidebar {
+    margin-left: 0;
+    transform: translateX(calc(-100% - 20px));
   }
 }
