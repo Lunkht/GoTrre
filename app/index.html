@@ -1,46 +1,97 @@
 <!doctype html>
-<html lang="fr" data-theme="day">
+<html lang="fr" data-theme="day" data-base="local">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>GoTrre — Carte du monde</title>
   <link rel="stylesheet" href="css/leaflet.css">
   <link rel="stylesheet" href="css/app.css">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <link rel="apple-touch-icon" href="favicon.png">
 </head>
 <body>
   <div id="app">
+
+    <!-- Barre du haut : aucun fond, elle flotte au-dessus de la carte -->
     <header id="topbar">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <div>
+        <button id="menu-toggle" class="btn-menu" type="button"
+                aria-controls="sidebar" aria-expanded="true"
+                aria-label="Fermer le menu" title="Fermer le menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+               stroke-linecap="round" aria-hidden="true">
+            <line class="bar bar-top" x1="4" y1="6" x2="20" y2="6"/>
+            <line class="bar bar-mid" x1="4" y1="12" x2="20" y2="12"/>
+            <line class="bar bar-bot" x1="4" y1="18" x2="20" y2="18"/>
+          </svg>
+        </button>
+        <div class="brand-text">
           <h1>GoTrre</h1>
-          <p>Carte du monde · pays, routes et géolocalisation</p>
         </div>
       </div>
       <div class="actions">
-        <button id="theme" class="btn btn-icon" type="button" title="Mode jour / nuit" aria-label="Basculer jour/nuit">☾</button>
-        <button id="locate" class="btn btn-primary" type="button" title="Afficher ma position">
-          <span class="icon" aria-hidden="true">☾</span><span class="label"></span>
-        </button>
-        <button id="reset" class="btn" type="button" title="Revenir à la vue monde">Monde entier</button>
+        <a id="btn-vector" class="btn btn-secondary" href="maplibre.html"
+           title="Mode Vectoriel" aria-label="Ouvrir le mode vectoriel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>
+          </svg>
+          <span class="label">Mode Vectoriel</span>
+        </a>
       </div>
     </header>
 
+    <!-- Boutons flottants sur la carte -->
+    <div id="floating-icons">
+      <button id="theme" class="btn btn-icon" type="button"
+              title="Mode jour / nuit" aria-label="Basculer jour/nuit">☾</button>
+      <button id="satellite" class="btn btn-icon" type="button" aria-pressed="false"
+              title="Mode satellite" aria-label="Activer le mode satellite">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <circle cx="9" cy="10" r="1.6"/>
+          <path d="m21 16-5-5-8 9"/>
+        </svg>
+      </button>
+      <button id="locate" class="btn btn-icon btn-primary" type="button"
+              title="Me localiser" aria-label="Me localiser">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>
+          <path d="M12 1v4M12 19v4M1 12h4M19 12h4"/>
+        </svg>
+      </button>
+      <button id="reset" class="btn btn-icon" type="button"
+              title="Monde entier" aria-label="Revenir à la vue monde">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="menu-backdrop" class="menu-backdrop" aria-hidden="true"></div>
+
     <main id="layout">
-      <aside id="sidebar">
+      <aside id="sidebar" aria-label="Recherche, fonds de carte et couches">
+
         <section class="card">
           <label class="field-label" for="search">Rechercher un pays</label>
           <div class="search-row">
-            <input id="search" list="countries-list" type="search" placeholder="France, Canada…" autocomplete="off">
+            <input id="search" list="countries-list" type="search"
+                   placeholder="France, Canada…" autocomplete="off">
             <datalist id="countries-list"></datalist>
-            <button id="search-go" class="btn btn-icon" type="button" aria-label="Rechercher">⌕</button>
+            <button id="search-go" class="btn btn-icon" type="button"
+                    aria-label="Rechercher" title="Rechercher">⌕</button>
           </div>
-          <p id="status" class="status">Chargement des données…</p>
+          <p id="status" class="status" role="status" aria-live="polite">Chargement des données…</p>
         </section>
 
         <section class="card" id="info-card">
           <h2 id="info-title">Informations</h2>
-          <p class="muted">Cliquez sur un pays pour voir ses informations.</p>
+          <p class="muted" id="info-hint">Cliquez sur un pays pour voir ses informations.</p>
           <dl id="info-details" hidden>
             <div><dt>Nom</dt><dd id="info-name"></dd></div>
             <div><dt>Nom local</dt><dd id="info-local"></dd></div>
@@ -51,23 +102,82 @@
           </dl>
         </section>
 
-        <section class="card">
-          <h2>Couches</h2>
-          <label class="switch"><input id="toggle-borders" type="checkbox" checked><span>Frontières</span></label>
-          <label class="switch"><input id="toggle-coastline" type="checkbox" checked><span>Côtes</span></label>
-          <label class="switch"><input id="toggle-roads" type="checkbox" checked><span>Routes</span></label>
-          <label class="switch"><input id="toggle-labels" type="checkbox" checked><span>Noms des pays</span></label>
+        <section class="card" id="basemap-card">
+          <h2>Fond de carte</h2>
+          <div id="basemap-options" class="basemap-grid" role="radiogroup" aria-label="Fond de carte">
+            <button type="button" class="basemap-option" role="radio" aria-checked="true" data-base="local">
+              <span class="swatch swatch-local" aria-hidden="true"></span>
+              <span class="basemap-name">Carte</span>
+              <span class="basemap-sub">Hors ligne</span>
+            </button>
+            <button type="button" class="basemap-option" role="radio" aria-checked="false" data-base="plan">
+              <span class="swatch swatch-plan" aria-hidden="true"></span>
+              <span class="basemap-name">Plan</span>
+              <span class="basemap-sub">En ligne</span>
+            </button>
+            <button type="button" class="basemap-option" role="radio" aria-checked="false" data-base="satellite">
+              <span class="swatch swatch-satellite" aria-hidden="true"></span>
+              <span class="basemap-name">Satellite</span>
+              <span class="basemap-sub">En ligne</span>
+            </button>
+          </div>
         </section>
 
-        <section class="card legend">
-          <h2>Légende</h2>
-          <div><span class="swatch land"></span> Pays</div>
-          <div><span class="swatch coast"></span> Côtes</div>
-          <div><span class="swatch border"></span> Frontières</div>
-          <div><span class="swatch road"></span> Routes principales</div>
-          <div><span class="swatch position"></span> Ma position</div>
-          <p class="muted tiny">Données : Natural Earth (domaine public). Projection WGS84.</p>
+        <section class="card" id="layers-card">
+          <div class="card-header-row">
+            <h2>Couches</h2>
+            <button id="layers-reset" class="btn-text-action" type="button">Réinitialiser</button>
+          </div>
+
+          <div class="layer-row" id="row-roads">
+            <label class="switch">
+              <input id="layer-roads" type="checkbox">
+              <span class="switch-text">Routes</span>
+              <span id="roads-badge" class="badge">En ligne</span>
+            </label>
+            <div class="layer-options" id="roads-options">
+              <label class="field-label" for="roads-source">Source</label>
+              <select id="roads-source" class="select-input">
+                <option value="esri">Esri Transportation (routes et rues)</option>
+                <option value="local">Natural Earth (hors ligne)</option>
+              </select>
+              <label class="field-label" for="roads-opacity">
+                Opacité <output id="roads-opacity-value" for="roads-opacity">100 %</output>
+              </label>
+              <input id="roads-opacity" class="range-input" type="range" min="20" max="100" step="5" value="100">
+            </div>
+            <p id="roads-hint" class="hint" hidden></p>
+          </div>
+
+          <div class="layer-row" id="row-labels">
+            <label class="switch">
+              <input id="layer-labels" type="checkbox">
+              <span class="switch-text">Noms de lieux</span>
+              <span id="labels-badge" class="badge">Hors ligne</span>
+            </label>
+            <p id="labels-hint" class="hint" hidden></p>
+          </div>
+
+          <div class="layer-row" id="row-borders">
+            <label class="switch">
+              <input id="layer-borders" type="checkbox">
+              <span class="switch-text">Frontières</span>
+              <span class="badge">Hors ligne</span>
+            </label>
+            <p id="borders-hint" class="hint" hidden></p>
+          </div>
+
+          <div class="layer-row" id="row-coast">
+            <label class="switch">
+              <input id="layer-coast" type="checkbox">
+              <span class="switch-text">Côtes</span>
+              <span class="badge">Hors ligne</span>
+            </label>
+            <p id="coast-hint" class="hint" hidden></p>
+          </div>
         </section>
+
+        <p class="sidebar-foot">Touche <kbd>M</kbd> : ouvrir / fermer le menu</p>
       </aside>
 
       <div id="map" role="application" aria-label="Carte du monde interactive"></div>
@@ -75,6 +185,7 @@
   </div>
 
   <script src="vendor/leaflet.js"></script>
+  <script src="vendor/geojson-vt.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

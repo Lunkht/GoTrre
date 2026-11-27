@@ -1,61 +1,318 @@
-/* GoTrre — demo Leaflet (100 % local, sans tuiles réseau). */
+/* GoTrre — carte Leaflet : fonds de carte (Carte hors ligne / Plan / Satellite)
+ * et couches fonctionnelles (routes, noms de lieux, frontières, côtes). */
 (function () {
   'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /*  Constantes                                                        */
+  /* ------------------------------------------------------------------ */
 
   const THEMES = {
     day: {
       land: { color: '#9fb6c9', weight: 0.8, opacity: 1, fillColor: '#d9e8f5', fillOpacity: 1 },
+      hover: { weight: 1.6, fillColor: '#c4dcee' },
       highlight: { color: '#b3541e', weight: 2, fillColor: '#f6c89a', fillOpacity: 0.85 },
       border: { color: '#4d7799', weight: 0.9, opacity: 0.95 },
       coast: { color: '#2f5f82', weight: 1.6, opacity: 1 },
-      road: { color: '#d9822b', weight: 1.3, opacity: 0.9 }
+      position: '#d9472f'
     },
     night: {
-      land: { color: '#3d5a73', weight: 0.8, opacity: 1, fillColor: '#1d2b3a', fillOpacity: 1 },
-      highlight: { color: '#f0b35a', weight: 2, fillColor: '#3a5a78', fillOpacity: 0.9 },
-      border: { color: '#5d8aa8', weight: 0.9, opacity: 0.9 },
-      coast: { color: '#8fc4e8', weight: 1.7, opacity: 1 },
-      road: { color: '#f0b35a', weight: 1.4, opacity: 0.92 }
+      land: { color: '#4d4d4d', weight: 0.8, opacity: 1, fillColor: '#2b2b2b', fillOpacity: 1 },
+      hover: { weight: 1.6, fillColor: '#333333' },
+      highlight: { color: '#ffffff', weight: 2, fillColor: '#3d3d3d', fillOpacity: 0.9 },
+      border: { color: '#9a9a9a', weight: 0.9, opacity: 0.9 },
+      coast: { color: '#ffffff', weight: 1.7, opacity: 1 },
+      position: '#ffffff'
     }
   };
 
-  const storedTheme = localStorage.getItem('gotrre-theme');
-  let theme = storedTheme || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day');
+  const CARTO = 'https://{s}.basemaps.cartocdn.com/';
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+
+  // Fonds de carte (un seul actif à la fois).
+  const BASES = {
+    local: { label: 'Carte', online: false, tiles: null },
+    plan: {
+      label: 'Plan',
+      online: true,
+      tiles: function (theme) {
+        return {
+          url: theme === 'night'
+            ? CARTO + 'dark_nolabels/{z}/{x}/{y}{r}.png'
+            : CARTO + 'rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png',
+          options: { subdomains: 'abcd', maxZoom: 19, attribution: '© OpenStreetMap · © CARTO' }
+        };
+      }
+    },
+    satellite: {
+      label: 'Satellite',
+      online: true,
+      tiles: function () {
+        return {
+          url: ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          options: { maxZoom: 19, attribution: 'Imagerie : Esri, Maxar, Earthstar Geographics' }
+        };
+      }
+    }
+  };
+
+  // Étiquettes en ligne, selon le fond (le fond « Carte » utilise ses noms locaux).
+  const LABEL_TILES = {
+    plan: function (theme) {
+      return {
+        url: theme === 'night'
+          ? CARTO + 'dark_only_labels/{z}/{x}/{y}{r}.png'
+          : CARTO + 'rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png',
+        options: { subdomains: 'abcd', maxZoom: 19 }
+      };
+    },
+    satellite: function () {
+      return {
+        url: ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        options: { maxZoom: 19, attribution: 'Étiquettes : Esri' }
+      };
+    }
+  };
+
+  // Sources de routes.
+  const ROAD_SOURCES = {
+    esri: {
+      label: 'Esri Transportation',
+      online: true,
+      url: ESRI + 'World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      options: { maxZoom: 19, attribution: 'Routes : Esri' }
+    },
+    local: { label: 'Natural Earth', online: false }
+  };
+
+  // Routes locales : classes (rang plus grand = route plus importante).
+  const ROAD_RANKS = {
+    'Major Highway': 3,
+    'Beltway': 3,
+    'Bypass': 3,
+    'Secondary Highway': 2,
+    'Road': 1,
+    'Unknown': 1,
+    'Track': 0,
+    'Ferry Route': -1
+  };
+
+  const ROAD_PALETTES = {
+    day: { casing: 'rgba(120, 66, 18, 0.55)', r3: '#e0771a', r2: '#ee9f45', r1: '#f2b977', r0: '#c9a77c', ferry: '#2f78b5' },
+    night: { casing: 'rgba(0, 0, 0, 0.7)', r3: '#ffffff', r2: '#d2d2d2', r1: '#9c9c9c', r0: '#777777', ferry: '#bdbdbd' },
+    satellite: { casing: 'rgba(0, 0, 0, 0.6)', r3: '#ffc15a', r2: '#ffe3a8', r1: '#ffffff', r0: '#e8e8e8', ferry: '#7cc4ff' }
+  };
+
+  const LOCAL_ROADS_MIN_ZOOM = 3;
+  const LOCAL_ROADS_NATIVE_MAX_ZOOM = 10;
+  const LOCAL_ROADS_MAX_ZOOM = 11;
+  const VT_EXTENT = 4096;
+
+  const DEFAULT_PREFS = {
+    base: 'local',
+    roads: true,
+    roadSource: 'esri',
+    roadOpacity: 100,
+    labels: true,
+    borders: true,
+    coast: true
+  };
+
+  const PREFS_KEY = 'gotrre-prefs';
+
+  /* ------------------------------------------------------------------ */
+  /*  Stockage local (tolérant aux navigateurs qui le bloquent)         */
+  /* ------------------------------------------------------------------ */
+
+  function storageGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function storageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* ignoré */ }
+  }
+
+  function readPrefs() {
+    let stored = {};
+    try { stored = JSON.parse(storageGet(PREFS_KEY) || '{}') || {}; } catch (e) { stored = {}; }
+    const prefs = Object.assign({}, DEFAULT_PREFS, stored);
+    if (!BASES[prefs.base]) prefs.base = DEFAULT_PREFS.base;
+    if (!ROAD_SOURCES[prefs.roadSource]) prefs.roadSource = DEFAULT_PREFS.roadSource;
+    prefs.roadOpacity = Math.min(100, Math.max(20, Number(prefs.roadOpacity) || DEFAULT_PREFS.roadOpacity));
+    ['roads', 'labels', 'borders', 'coast'].forEach(function (key) {
+      prefs[key] = Boolean(prefs[key]);
+    });
+    return prefs;
+  }
+
+  const prefs = readPrefs();
+
+  function savePrefs() {
+    storageSet(PREFS_KEY, JSON.stringify(prefs));
+  }
+
+  const storedTheme = storageGet('gotrre-theme');
+  let theme = storedTheme === 'night' || storedTheme === 'day'
+    ? storedTheme
+    : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day');
+
+  let lastBase = prefs.base === 'satellite' ? 'local' : prefs.base;
+
+  /* ------------------------------------------------------------------ */
+  /*  Carte                                                             */
+  /* ------------------------------------------------------------------ */
 
   const map = L.map('map', {
     center: [18, 0],
     zoom: 2,
     minZoom: 1,
-    maxZoom: 12,
+    maxZoom: 19,
     worldCopyJump: true,
-    zoomControl: true,
+    zoomControl: false,
     attributionControl: true
   });
+
+  L.control.zoom({
+    position: 'bottomright',
+    zoomInTitle: 'Zoom avant',
+    zoomOutTitle: 'Zoom arrière'
+  }).addTo(map);
+
+  // Le zoom arrière est limité à la largeur de l'écran : le monde occupe
+  // toujours au moins toute la largeur visible, sans océan vide autour.
+  function widthLimitedMinZoom() {
+    const size = map.getSize();
+    const width = size && size.x > 0
+      ? size.x
+      : (document.getElementById('map').clientWidth || window.innerWidth);
+    return Math.max(1, Math.ceil(Math.log(width / 256) / Math.LN2));
+  }
+
+  function applyWidthLimitedMinZoom() {
+    const next = widthLimitedMinZoom();
+    if (next !== map.getMinZoom()) map.setMinZoom(next);
+  }
+
+  applyWidthLimitedMinZoom();
+  map.on('resize', applyWidthLimitedMinZoom);
 
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
   map.attributionControl.setPrefix('GoTrre');
 
-  const statusEl = document.getElementById('status');
-  const searchEl = document.getElementById('search');
-  const listEl = document.getElementById('countries-list');
-  const locateBtn = document.getElementById('locate');
-  const themeBtn = document.getElementById('theme');
-  const canvasRenderer = L.canvas({ padding: 0.5 });
+  // Ordre d'empilement (z-index) :
+  //   200 fond raster · 400 pays (cliquables) · 405 frontières/côtes · 410 routes · 430 noms en ligne
+  // Les couches de lignes et de tuiles ne captent pas les clics : les pays restent cliquables.
+  function makePane(name, zIndex) {
+    const pane = map.createPane(name);
+    pane.style.zIndex = zIndex;
+    pane.style.pointerEvents = 'none';
+    return pane;
+  }
+
+  makePane('linesPane', 405);
+  makePane('roadsPane', 410);
+  makePane('placesPane', 430);
+
+  const linesRenderer = L.canvas({ pane: 'linesPane', padding: 0.5 });
+
+  /* ------------------------------------------------------------------ */
+  /*  Éléments de la page                                               */
+  /* ------------------------------------------------------------------ */
+
+  function byId(id) { return document.getElementById(id); }
+
+  const appEl = byId('app');
+  const statusEl = byId('status');
+  const searchEl = byId('search');
+  const listEl = byId('countries-list');
+  const locateBtn = byId('locate');
+  const themeBtn = byId('theme');
+  const satelliteBtn = byId('satellite');
+  const menuToggleBtn = byId('menu-toggle');
+  const menuBackdropEl = byId('menu-backdrop');
+  const sidebarEl = byId('sidebar');
+  const baseButtons = Array.prototype.slice.call(document.querySelectorAll('.basemap-option'));
+
+  const layerRows = {
+    roads: { row: byId('row-roads'), input: byId('layer-roads'), hint: byId('roads-hint') },
+    labels: { row: byId('row-labels'), input: byId('layer-labels'), hint: byId('labels-hint') },
+    borders: { row: byId('row-borders'), input: byId('layer-borders'), hint: byId('borders-hint') },
+    coast: { row: byId('row-coast'), input: byId('layer-coast'), hint: byId('coast-hint') }
+  };
+  const roadsSourceEl = byId('roads-source');
+  const roadsOpacityEl = byId('roads-opacity');
+  const roadsOpacityValueEl = byId('roads-opacity-value');
+  const roadsBadgeEl = byId('roads-badge');
+  const labelsBadgeEl = byId('labels-badge');
+
+  /* ------------------------------------------------------------------ */
+  /*  Données vectorielles locales (pays, frontières, côtes, noms)       */
+  /* ------------------------------------------------------------------ */
+
+  // Trois copies du monde (-360°, 0°, +360°) pour défiler horizontalement
+  // à l'infini sans jamais tomber sur une zone vide.
+  const WORLD_OFFSETS = [-360, 0, 360];
+
+  function shiftGeojson(data, offset) {
+    const copy = JSON.parse(JSON.stringify(data));
+    function shift(coords) {
+      if (!Array.isArray(coords) || !coords.length) return;
+      if (typeof coords[0] === 'number') {
+        coords[0] += offset;
+        return;
+      }
+      for (let i = 0; i < coords.length; i++) shift(coords[i]);
+    }
+    copy.features.forEach(function (feature) {
+      if (feature.geometry && feature.geometry.coordinates) {
+        shift(feature.geometry.coordinates);
+      }
+    });
+    return copy;
+  }
+
+  function wrappedGeoJson(data, options) {
+    return L.layerGroup(WORLD_OFFSETS.map(function (offset) {
+      return L.geoJSON(offset === 0 ? data : shiftGeojson(data, offset), options);
+    }));
+  }
+
+  function setGroupStyle(group, style) {
+    if (!group) return;
+    group.eachLayer(function (copy) {
+      if (copy.setStyle) copy.setStyle(style);
+    });
+  }
+
+  function eachCountryLayer(fn) {
+    if (!countriesLayer) return;
+    countriesLayer.eachLayer(function (copy) {
+      if (copy.eachLayer) copy.eachLayer(fn);
+      else fn(copy);
+    });
+  }
 
   let countriesLayer = null;
   let bordersLayer = null;
   let coastlineLayer = null;
-  let roadsLayer = null;
   let majorLabels = null;
   let minorLabels = null;
   let selectedLayer = null;
-  let labelsEnabled = true;
-  let bordersEnabled = true;
-  let coastlineEnabled = true;
-  let roadsEnabled = true;
+
+  let baseLayer = null;
+  let labelsRaster = null;
+  let roadsLayer = null;
+  let roadsToken = 0;
+  let roadsDataPromise = null;
+  let roadsIndex = null;
+
   let watchId = null;
   let userMarker = null;
   let accuracyCircle = null;
+
+  /* ------------------------------------------------------------------ */
+  /*  Utilitaires                                                       */
+  /* ------------------------------------------------------------------ */
 
   function setStatus(message, kind) {
     statusEl.textContent = message;
@@ -80,6 +337,10 @@
     return new Intl.NumberFormat('fr-FR').format(value);
   }
 
+  function removeLayer(layer) {
+    if (layer && map.hasLayer(layer)) map.removeLayer(layer);
+  }
+
   function labelMarker(feature, latlng) {
     const name = feature.properties.name_fr || feature.properties.name;
     return L.circleMarker(latlng, {
@@ -94,75 +355,508 @@
     });
   }
 
-  function roadStyle() {
-    const style = THEMES[theme].road;
-    const zoom = map.getZoom();
+  // Message (limité à une fois toutes les 8 s) quand des tuiles en ligne n'arrivent pas.
+  let tileErrorTimer = null;
+  function reportTileError() {
+    if (tileErrorTimer) return;
+    tileErrorTimer = setTimeout(function () { tileErrorTimer = null; }, 8000);
+    setStatus('Tuiles en ligne indisponibles — vérifiez la connexion. Le fond « Carte » fonctionne hors ligne.', 'error');
+  }
+
+  function watchTiles(layer) {
+    layer.on('tileerror', reportTileError);
+    return layer;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Menu latéral                                                      */
+  /* ------------------------------------------------------------------ */
+
+  const mobileQuery = window.matchMedia('(max-width: 820px)');
+  let resizeTimer = null;
+
+  function refreshMapSize() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { map.invalidateSize({ pan: false }); }, 300);
+  }
+
+  function isMenuOpen() {
+    return !appEl.classList.contains('sidebar-closed');
+  }
+
+  function setMenuOpen(open, persist) {
+    appEl.classList.toggle('sidebar-closed', !open);
+    appEl.classList.toggle('sidebar-open', open && mobileQuery.matches);
+    menuToggleBtn.setAttribute('aria-expanded', String(open));
+    menuToggleBtn.setAttribute('aria-label', open ? 'Fermer le menu' : 'Ouvrir le menu');
+    menuToggleBtn.title = open ? 'Fermer le menu' : 'Ouvrir le menu';
+    sidebarEl.setAttribute('aria-hidden', String(!open));
+    if ('inert' in sidebarEl) sidebarEl.inert = !open;
+    if (persist && !mobileQuery.matches) {
+      storageSet('gotrre-menu', open ? 'open' : 'closed');
+    }
+    refreshMapSize();
+  }
+
+  function initialMenuState() {
+    if (mobileQuery.matches) return false;
+    return storageGet('gotrre-menu') !== 'closed';
+  }
+
+  function toggleMenu() {
+    setMenuOpen(!isMenuOpen(), true);
+  }
+
+  menuToggleBtn.addEventListener('click', toggleMenu);
+  menuBackdropEl.addEventListener('click', function () { setMenuOpen(false, false); });
+
+  document.addEventListener('keydown', function (event) {
+    const tag = (event.target && event.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    if (event.key === 'm' || event.key === 'M') {
+      toggleMenu();
+    } else if (event.key === 'Escape' && isMenuOpen()) {
+      setMenuOpen(false, false);
+      menuToggleBtn.focus();
+    }
+  });
+
+  function onBreakpointChange() {
+    setMenuOpen(initialMenuState(), false);
+  }
+  if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', onBreakpointChange);
+  else if (mobileQuery.addListener) mobileQuery.addListener(onBreakpointChange);
+
+  setMenuOpen(initialMenuState(), false);
+
+  /* ------------------------------------------------------------------ */
+  /*  Styles des pays selon le fond de carte                            */
+  /* ------------------------------------------------------------------ */
+
+  // Fond « Carte » : pays remplis. Plan / Satellite : pays invisibles mais
+  // toujours cliquables (informations, recherche), avec un halo au survol.
+  function countryStyles() {
+    const palette = THEMES[theme];
+    if (prefs.base === 'local') {
+      return {
+        land: Object.assign({ stroke: true, fill: true }, palette.land),
+        hover: Object.assign({ stroke: true, fill: true }, palette.land, palette.hover),
+        highlight: Object.assign({ stroke: true, fill: true }, palette.land, palette.highlight)
+      };
+    }
+    const accent = prefs.base === 'satellite' ? '#ffd27a' : (theme === 'night' ? '#ffffff' : '#b3541e');
     return {
-      color: style.color,
-      weight: zoom >= 5 ? style.weight + 0.5 : style.weight,
-      opacity: style.opacity
+      land: { stroke: false, fill: true, fillColor: accent, fillOpacity: 0 },
+      hover: { stroke: false, fill: true, fillColor: accent, fillOpacity: 0.14 },
+      highlight: { stroke: true, fill: true, color: accent, weight: 2, opacity: 1, fillColor: accent, fillOpacity: 0.12 }
     };
   }
 
   function updateLayerStyles() {
+    const styles = countryStyles();
     const palette = THEMES[theme];
-    if (countriesLayer) {
-      countriesLayer.eachLayer(function (layer) {
-        layer.setStyle(layer === selectedLayer ? palette.highlight : palette.land);
-      });
-    }
-    if (bordersLayer) bordersLayer.setStyle(palette.border);
-    if (coastlineLayer) coastlineLayer.setStyle(palette.coast);
-    if (roadsLayer) roadsLayer.setStyle(roadStyle());
+    eachCountryLayer(function (layer) {
+      layer.setStyle(layer === selectedLayer ? styles.highlight : styles.land);
+    });
+    setGroupStyle(bordersLayer, palette.border);
+    setGroupStyle(coastlineLayer, palette.coast);
   }
 
+  /* ------------------------------------------------------------------ */
+  /*  Couches                                                           */
+  /* ------------------------------------------------------------------ */
+
+  // Ce que chaque fond de carte propose déjà lui-même.
+  function availability() {
+    return {
+      roads: prefs.base !== 'plan',
+      labels: true,
+      borders: prefs.base === 'local',
+      coast: prefs.base === 'local'
+    };
+  }
+
+  // Fond de carte (raster en ligne ou rien pour le fond « Carte »).
+  function applyBase() {
+    removeLayer(baseLayer);
+    baseLayer = null;
+    document.documentElement.dataset.base = prefs.base;
+    const base = BASES[prefs.base];
+    if (base.tiles) {
+      const cfg = base.tiles(theme);
+      baseLayer = watchTiles(L.tileLayer(cfg.url, cfg.options)).addTo(map);
+    }
+  }
+
+  // Noms de lieux : noms locaux (fond « Carte ») ou tuiles d'étiquettes en ligne.
+  function applyLabels() {
+    removeLayer(labelsRaster);
+    labelsRaster = null;
+    if (prefs.base !== 'local' && prefs.labels && LABEL_TILES[prefs.base]) {
+      const cfg = LABEL_TILES[prefs.base](theme);
+      labelsRaster = watchTiles(L.tileLayer(cfg.url, Object.assign({ pane: 'placesPane' }, cfg.options))).addTo(map);
+    }
+    updateVisibility();
+  }
+
+  // Couches locales : noms de pays, frontières, côtes.
   function updateVisibility() {
-    if (!majorLabels || !minorLabels || !bordersLayer || !coastlineLayer || !roadsLayer) return;
+    if (!majorLabels || !minorLabels || !bordersLayer || !coastlineLayer) return;
     const zoom = map.getZoom();
+    const local = prefs.base === 'local';
     const layers = [
-      [majorLabels, labelsEnabled && zoom >= 2],
-      [minorLabels, labelsEnabled && zoom >= 4],
-      [bordersLayer, bordersEnabled],
-      [coastlineLayer, coastlineEnabled],
-      [roadsLayer, roadsEnabled && zoom >= 3]
+      [majorLabels, local && prefs.labels && zoom >= 2],
+      [minorLabels, local && prefs.labels && zoom >= 4],
+      [bordersLayer, local && prefs.borders],
+      [coastlineLayer, local && prefs.coast]
     ];
     layers.forEach(function (entry) {
       if (entry[1] && !map.hasLayer(entry[0])) map.addLayer(entry[0]);
       if (!entry[1] && map.hasLayer(entry[0])) map.removeLayer(entry[0]);
     });
-    if (roadsLayer) roadsLayer.setStyle(roadStyle());
   }
+
+  /* ---- Routes locales (Natural Earth), dessinées par tuiles canvas ---- */
+
+  function loadRoadsData() {
+    if (!roadsDataPromise) {
+      roadsDataPromise = fetch('data/roads.geojson')
+        .then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.json();
+        })
+        .then(function (data) {
+          roadsIndex = geojsonvt(data, {
+            maxZoom: LOCAL_ROADS_NATIVE_MAX_ZOOM,
+            indexMaxZoom: 5,
+            indexMaxPoints: 100000,
+            tolerance: 3,
+            extent: VT_EXTENT,
+            buffer: 64
+          });
+          return roadsIndex;
+        })
+        .catch(function (error) {
+          roadsDataPromise = null;
+          throw error;
+        });
+    }
+    return roadsDataPromise;
+  }
+
+  function roadPalette() {
+    return prefs.base === 'satellite' ? ROAD_PALETTES.satellite : ROAD_PALETTES[theme];
+  }
+
+  function roadWidth(rank, zoom) {
+    const t = Math.max(0, zoom - LOCAL_ROADS_MIN_ZOOM);
+    if (rank >= 3) return 1.1 + t * 0.45;
+    if (rank === 2) return 0.8 + t * 0.32;
+    if (rank === 1) return 0.55 + t * 0.2;
+    return 0.5 + t * 0.12;
+  }
+
+  // geojson-vt renvoie soit une ligne (liste de points), soit une liste de lignes.
+  function eachLine(geometry, fn) {
+    if (!geometry || !geometry.length) return;
+    if (typeof geometry[0][0] === 'number') fn(geometry);
+    else geometry.forEach(fn);
+  }
+
+  function strokeLines(ctx, lines, scale, color, width, dash) {
+    if (!lines.length) return;
+    ctx.beginPath();
+    lines.forEach(function (line) {
+      for (let i = 0; i < line.length; i++) {
+        const x = line[i][0] * scale;
+        const y = line[i][1] * scale;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash || []);
+    ctx.stroke();
+  }
+
+  function drawRoadTile(ctx, tileData, zoom, scale) {
+    const palette = roadPalette();
+    const buckets = { 3: [], 2: [], 1: [], 0: [], ferry: [] };
+
+    tileData.features.forEach(function (feature) {
+      const props = feature.tags || {};
+      if (props.min_zoom != null && props.min_zoom > zoom) return;
+      const rank = Object.prototype.hasOwnProperty.call(ROAD_RANKS, props.type) ? ROAD_RANKS[props.type] : 1;
+      const bucket = rank < 0 ? buckets.ferry : buckets[rank];
+      eachLine(feature.geometry, function (line) { bucket.push(line); });
+    });
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 1) contours (routes importantes), 2) routes de la plus petite à la plus grande.
+    strokeLines(ctx, buckets[2], scale, palette.casing, roadWidth(2, zoom) + 1.4);
+    strokeLines(ctx, buckets[3], scale, palette.casing, roadWidth(3, zoom) + 1.6);
+    strokeLines(ctx, buckets.ferry, scale, palette.ferry, roadWidth(0, zoom) + 0.4, [4, 4]);
+    strokeLines(ctx, buckets[0], scale, palette.r0, roadWidth(0, zoom), [2, 3]);
+    strokeLines(ctx, buckets[1], scale, palette.r1, roadWidth(1, zoom));
+    strokeLines(ctx, buckets[2], scale, palette.r2, roadWidth(2, zoom));
+    strokeLines(ctx, buckets[3], scale, palette.r3, roadWidth(3, zoom));
+  }
+
+  function createLocalRoadsLayer(index) {
+    const LocalRoads = L.GridLayer.extend({
+      createTile: function (coords, done) {
+        const size = this.getTileSize();
+        const tile = L.DomUtil.create('canvas', 'leaflet-tile');
+        const ratio = window.devicePixelRatio || 1;
+        tile.width = size.x * ratio;
+        tile.height = size.y * ratio;
+
+        const ctx = tile.getContext('2d');
+        if (ctx) {
+          ctx.scale(ratio, ratio);
+          const tiles = 1 << coords.z;
+          const x = ((coords.x % tiles) + tiles) % tiles;
+          const tileData = index.getTile(coords.z, x, coords.y);
+          if (tileData && tileData.features.length) {
+            drawRoadTile(ctx, tileData, coords.z, size.x / VT_EXTENT);
+          }
+        }
+        setTimeout(function () { done(null, tile); }, 0);
+        return tile;
+      }
+    });
+
+    return new LocalRoads({
+      pane: 'roadsPane',
+      minZoom: LOCAL_ROADS_MIN_ZOOM,
+      maxZoom: LOCAL_ROADS_MAX_ZOOM,
+      maxNativeZoom: LOCAL_ROADS_NATIVE_MAX_ZOOM,
+      keepBuffer: 2,
+      attribution: 'Routes : Natural Earth'
+    });
+  }
+
+  /* ---- Routes : application de la source choisie ---- */
+
+  function applyRoads() {
+    removeLayer(roadsLayer);
+    roadsLayer = null;
+    const token = ++roadsToken;
+    if (!prefs.roads || !availability().roads) return;
+
+    const opacity = prefs.roadOpacity / 100;
+
+    if (prefs.roadSource === 'esri') {
+      const source = ROAD_SOURCES.esri;
+      roadsLayer = watchTiles(L.tileLayer(source.url, Object.assign({
+        pane: 'roadsPane',
+        opacity: opacity
+      }, source.options))).addTo(map);
+      return;
+    }
+
+    setStatus('Chargement des routes locales…');
+    loadRoadsData().then(function (index) {
+      if (token !== roadsToken) return; // une demande plus récente a pris le relais
+      roadsLayer = createLocalRoadsLayer(index);
+      roadsLayer.setOpacity(opacity);
+      roadsLayer.addTo(map);
+      setStatus('Routes locales chargées.', 'ok');
+    }).catch(function (error) {
+      if (token !== roadsToken) return;
+      setStatus('Routes locales introuvables (data/roads.geojson). Lancez le serveur local — ' + error.message, 'error');
+    });
+  }
+
+  function applyAllLayers() {
+    applyBase();
+    applyLabels();
+    applyRoads();
+    updateLayerStyles();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Thème                                                             */
+  /* ------------------------------------------------------------------ */
 
   function applyTheme(nextTheme, persist) {
     theme = nextTheme === 'night' ? 'night' : 'day';
     document.documentElement.dataset.theme = theme;
     themeBtn.textContent = theme === 'day' ? '☾' : '☀';
     themeBtn.title = theme === 'day' ? 'Passer en mode nuit' : 'Passer en mode jour';
-    if (persist) localStorage.setItem('gotrre-theme', theme);
+    themeBtn.setAttribute('aria-label', themeBtn.title);
+    if (persist) storageSet('gotrre-theme', theme);
+
+    // Le fond « Plan » a une variante sombre ; les routes locales changent de palette.
+    if (prefs.base === 'plan') {
+      applyBase();
+      applyLabels();
+    }
+    if (roadsLayer && prefs.roadSource === 'local' && roadsLayer.redraw) roadsLayer.redraw();
     updateLayerStyles();
+
+    if (userMarker && accuracyCircle) {
+      const color = THEMES[theme].position;
+      accuracyCircle.setStyle({ color: color, fillColor: color });
+      userMarker.setIcon(L.divIcon({
+        className: 'user-marker' + (theme === 'night' ? ' user-marker-night' : ''),
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      }));
+    }
   }
 
+  /* ------------------------------------------------------------------ */
+  /*  Panneau « Fond de carte » et « Couches »                          */
+  /* ------------------------------------------------------------------ */
+
+  function setRow(key, available, hint) {
+    const entry = layerRows[key];
+    entry.input.checked = prefs[key];
+    entry.input.disabled = !available;
+    entry.row.classList.toggle('is-disabled', !available);
+    entry.hint.hidden = !hint;
+    entry.hint.textContent = hint || '';
+  }
+
+  function setBadge(el, online) {
+    el.textContent = online ? 'En ligne' : 'Hors ligne';
+    el.classList.toggle('badge-online', online);
+  }
+
+  function updateControls() {
+    const avail = availability();
+    const satellite = prefs.base === 'satellite';
+
+    baseButtons.forEach(function (button) {
+      button.setAttribute('aria-checked', String(button.dataset.base === prefs.base));
+    });
+
+    satelliteBtn.classList.toggle('active', satellite);
+    satelliteBtn.setAttribute('aria-pressed', String(satellite));
+    satelliteBtn.title = satellite ? 'Quitter le mode satellite' : 'Mode satellite';
+    satelliteBtn.setAttribute('aria-label', satellite ? 'Quitter le mode satellite' : 'Activer le mode satellite');
+
+    let roadsHint = '';
+    if (!avail.roads) roadsHint = 'Déjà incluses dans le fond « Plan ».';
+    else if (prefs.roadSource === 'local') roadsHint = 'Routes principales Natural Earth, visibles du zoom 3 au zoom 11.';
+    setRow('roads', avail.roads, roadsHint);
+    roadsSourceEl.value = prefs.roadSource;
+    roadsSourceEl.disabled = !avail.roads || !prefs.roads;
+    roadsOpacityEl.value = String(prefs.roadOpacity);
+    roadsOpacityEl.disabled = !avail.roads || !prefs.roads;
+    roadsOpacityValueEl.textContent = prefs.roadOpacity + ' %';
+    setBadge(roadsBadgeEl, ROAD_SOURCES[prefs.roadSource].online);
+
+    const labelsHints = {
+      local: 'Noms de pays, hors ligne.',
+      plan: 'Étiquettes en ligne (CARTO).',
+      satellite: 'Étiquettes et frontières en ligne (Esri).'
+    };
+    setRow('labels', avail.labels, labelsHints[prefs.base]);
+    setBadge(labelsBadgeEl, prefs.base !== 'local');
+
+    const localOnly = 'Disponible avec le fond « Carte » (hors ligne).';
+    setRow('borders', avail.borders, avail.borders ? '' : localOnly);
+    setRow('coast', avail.coast, avail.coast ? '' : localOnly);
+  }
+
+  function setBase(key) {
+    if (!BASES[key] || key === prefs.base) return;
+    if (prefs.base !== 'satellite') lastBase = prefs.base;
+    prefs.base = key;
+    savePrefs();
+    applyAllLayers();
+    updateControls();
+    setStatus(BASES[key].online
+      ? 'Fond « ' + BASES[key].label + ' » : tuiles en ligne.'
+      : 'Fond « ' + BASES[key].label + ' » : disponible hors ligne.', 'ok');
+  }
+
+  baseButtons.forEach(function (button) {
+    button.addEventListener('click', function () { setBase(button.dataset.base); });
+  });
+
+  satelliteBtn.addEventListener('click', function () {
+    setBase(prefs.base === 'satellite' ? lastBase : 'satellite');
+  });
+
+  layerRows.roads.input.addEventListener('change', function () {
+    prefs.roads = layerRows.roads.input.checked;
+    savePrefs();
+    applyRoads();
+    updateControls();
+  });
+
+  layerRows.labels.input.addEventListener('change', function () {
+    prefs.labels = layerRows.labels.input.checked;
+    savePrefs();
+    applyLabels();
+  });
+
+  layerRows.borders.input.addEventListener('change', function () {
+    prefs.borders = layerRows.borders.input.checked;
+    savePrefs();
+    updateVisibility();
+  });
+
+  layerRows.coast.input.addEventListener('change', function () {
+    prefs.coast = layerRows.coast.input.checked;
+    savePrefs();
+    updateVisibility();
+  });
+
+  roadsSourceEl.addEventListener('change', function () {
+    prefs.roadSource = ROAD_SOURCES[roadsSourceEl.value] ? roadsSourceEl.value : DEFAULT_PREFS.roadSource;
+    savePrefs();
+    applyRoads();
+    updateControls();
+  });
+
+  roadsOpacityEl.addEventListener('input', function () {
+    prefs.roadOpacity = Math.min(100, Math.max(20, Number(roadsOpacityEl.value) || 100));
+    roadsOpacityValueEl.textContent = prefs.roadOpacity + ' %';
+    if (roadsLayer && roadsLayer.setOpacity) roadsLayer.setOpacity(prefs.roadOpacity / 100);
+  });
+
+  roadsOpacityEl.addEventListener('change', savePrefs);
+
+  byId('layers-reset').addEventListener('click', function () {
+    Object.assign(prefs, DEFAULT_PREFS, { base: prefs.base });
+    savePrefs();
+    applyAllLayers();
+    updateControls();
+    setStatus('Couches réinitialisées.', 'ok');
+  });
+
+  /* ------------------------------------------------------------------ */
+  /*  Pays : informations, sélection, recherche                         */
+  /* ------------------------------------------------------------------ */
+
   function showCountryInfo(properties, latlng) {
-    document.getElementById('info-details').hidden = false;
-    document.getElementById('info-title').textContent =
-      properties.name_fr || properties.name || 'Pays';
-    document.getElementById('info-name').textContent = properties.name || '—';
-    document.getElementById('info-local').textContent = properties.name_fr || '—';
-    document.getElementById('info-iso').textContent =
+    byId('info-details').hidden = false;
+    byId('info-hint').hidden = true;
+    byId('info-title').textContent = properties.name_fr || properties.name || 'Pays';
+    byId('info-name').textContent = properties.name || '—';
+    byId('info-local').textContent = properties.name_fr || '—';
+    byId('info-iso').textContent =
       [properties.iso_a2, properties.iso_a3].filter(Boolean).join(' / ') || '—';
-    document.getElementById('info-continent').textContent = properties.continent || '—';
-    document.getElementById('info-pop').textContent = formatNumber(properties.pop_est);
-    document.getElementById('info-coords').textContent = latlng
+    byId('info-continent').textContent = properties.continent || '—';
+    byId('info-pop').textContent = formatNumber(properties.pop_est);
+    byId('info-coords').textContent = latlng
       ? latlng.lat.toFixed(2) + '°, ' + latlng.lng.toFixed(2) + '°'
       : '—';
   }
 
   function selectLayer(layer) {
-    const palette = THEMES[theme];
-    if (selectedLayer && selectedLayer !== layer) selectedLayer.setStyle(palette.land);
+    const styles = countryStyles();
+    if (selectedLayer && selectedLayer !== layer) selectedLayer.setStyle(styles.land);
     selectedLayer = layer;
     if (layer) {
-      layer.setStyle(palette.highlight);
+      layer.setStyle(styles.highlight);
       if (layer.bringToFront) layer.bringToFront();
       showCountryInfo(layer.feature.properties, layer.getBounds().getCenter());
     }
@@ -172,7 +866,7 @@
     const needle = normalize(query.trim());
     if (!needle || !countriesLayer) return null;
     let found = null;
-    countriesLayer.eachLayer(function (layer) {
+    eachCountryLayer(function (layer) {
       const props = layer.feature.properties;
       if (found) return;
       if ([props.name_fr, props.name, props.admin, props.iso_a2, props.iso_a3]
@@ -181,7 +875,7 @@
       }
     });
     if (!found) {
-      countriesLayer.eachLayer(function (layer) {
+      eachCountryLayer(function (layer) {
         const props = layer.feature.properties;
         if (found) return;
         if ([props.name_fr, props.name, props.admin]
@@ -202,21 +896,39 @@
     selectLayer(layer);
     map.flyToBounds(layer.getBounds().pad(0.25), { duration: 0.8, maxZoom: 7 });
     setStatus('Pays trouvé : ' + (layer.feature.properties.name_fr || layer.feature.properties.name), 'ok');
+    if (mobileQuery.matches) setMenuOpen(false, false);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Géolocalisation                                                   */
+  /* ------------------------------------------------------------------ */
+
+  function setLocateState(active) {
+    locateBtn.classList.toggle('active', active);
+    const label = active ? 'Arrêter la localisation' : 'Me localiser';
+    locateBtn.title = label;
+    locateBtn.setAttribute('aria-label', label);
   }
 
   function onPosition(position) {
     const coords = position.coords;
     const latlng = [coords.latitude, coords.longitude];
+    const color = THEMES[theme].position;
     if (!userMarker) {
       accuracyCircle = L.circle(latlng, {
         radius: coords.accuracy || 0,
-        color: '#d9472f',
+        color: color,
         weight: 1,
-        fillColor: '#d9472f',
-        fillOpacity: 0.12
+        fillColor: color,
+        fillOpacity: theme === 'night' ? 0.2 : 0.12,
+        interactive: false
       }).addTo(map);
       userMarker = L.marker(latlng, {
-        icon: L.divIcon({ className: 'user-marker', iconSize: [18, 18], iconAnchor: [9, 9] }),
+        icon: L.divIcon({
+          className: 'user-marker' + (theme === 'night' ? ' user-marker-night' : ''),
+          iconSize: [18, 18],
+          iconAnchor: [9, 9]
+        }),
         title: 'Ma position'
       }).addTo(map).bindPopup('Ma position<br>Précision : ' + Math.round(coords.accuracy) + ' m');
     } else {
@@ -244,8 +956,7 @@
       navigator.geolocation.clearWatch(watchId);
       watchId = null;
     }
-    locateBtn.classList.remove('active');
-    locateBtn.querySelector('.label').textContent = 'Me localiser';
+    setLocateState(false);
   }
 
   locateBtn.addEventListener('click', function () {
@@ -259,8 +970,7 @@
       return;
     }
     setStatus('Localisation en cours…');
-    locateBtn.classList.add('active');
-    locateBtn.querySelector('.label').textContent = 'Arrêter';
+    setLocateState(true);
     watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
       enableHighAccuracy: true,
       maximumAge: 5000,
@@ -268,83 +978,90 @@
     });
   });
 
+  /* ------------------------------------------------------------------ */
+  /*  Événements                                                        */
+  /* ------------------------------------------------------------------ */
+
   themeBtn.addEventListener('click', function () {
     applyTheme(theme === 'day' ? 'night' : 'day', true);
   });
 
-  document.getElementById('reset').addEventListener('click', function () {
+  byId('reset').addEventListener('click', function () {
     stopWatching();
-    if (selectedLayer) selectedLayer.setStyle(THEMES[theme].land);
+    if (selectedLayer) selectedLayer.setStyle(countryStyles().land);
     selectedLayer = null;
-    document.getElementById('info-details').hidden = true;
-    document.getElementById('info-title').textContent = 'Informations';
+    byId('info-details').hidden = true;
+    byId('info-hint').hidden = false;
+    byId('info-title').textContent = 'Informations';
     map.flyTo([18, 0], 2, { duration: 0.8 });
     setStatus('Vue monde entier.');
   });
 
-  document.getElementById('search-go').addEventListener('click', doSearch);
+  byId('search-go').addEventListener('click', doSearch);
   searchEl.addEventListener('keydown', function (event) {
     if (event.key === 'Enter') doSearch();
   });
 
-  document.getElementById('toggle-borders').addEventListener('change', function (event) {
-    bordersEnabled = event.target.checked;
-    updateVisibility();
-  });
-  document.getElementById('toggle-coastline').addEventListener('change', function (event) {
-    coastlineEnabled = event.target.checked;
-    updateVisibility();
-  });
-  document.getElementById('toggle-roads').addEventListener('change', function (event) {
-    roadsEnabled = event.target.checked;
-    updateVisibility();
-  });
-  document.getElementById('toggle-labels').addEventListener('change', function (event) {
-    labelsEnabled = event.target.checked;
-    updateVisibility();
-  });
   map.on('zoomend', updateVisibility);
 
+  window.addEventListener('offline', function () {
+    setStatus('Hors ligne : seul le fond « Carte » reste disponible.', 'error');
+  });
+  window.addEventListener('online', function () {
+    setStatus('Connexion rétablie.', 'ok');
+    applyAllLayers();
+  });
+
+  /* ------------------------------------------------------------------ */
+  /*  Démarrage                                                         */
+  /* ------------------------------------------------------------------ */
+
   applyTheme(theme, false);
+  applyAllLayers();
+  updateControls();
+
+  /* ------------------------------------------------------------------ */
+  /*  Chargement des données                                            */
+  /* ------------------------------------------------------------------ */
+
+  function loadJson(url) {
+    return fetch(url).then(function (response) {
+      if (!response.ok) throw new Error(url + ' : HTTP ' + response.status);
+      return response.json();
+    });
+  }
 
   Promise.all([
-    fetch('data/countries.geojson').then(function (r) { return r.json(); }),
-    fetch('data/borders.geojson').then(function (r) { return r.json(); }),
-    fetch('data/labels.geojson').then(function (r) { return r.json(); }),
-    fetch('data/coastline.geojson').then(function (r) { return r.json(); }),
-    fetch('data/roads.geojson').then(function (r) { return r.json(); })
+    loadJson('data/countries.geojson'),
+    loadJson('data/borders.geojson'),
+    loadJson('data/labels.geojson'),
+    loadJson('data/coastline.geojson')
   ]).then(function (data) {
     const palette = THEMES[theme];
 
-    coastlineLayer = L.geoJSON(data[3], {
+    coastlineLayer = wrappedGeoJson(data[3], {
       interactive: false,
-      renderer: canvasRenderer,
+      renderer: linesRenderer,
       style: palette.coast
     });
 
-    bordersLayer = L.geoJSON(data[1], {
+    bordersLayer = wrappedGeoJson(data[1], {
       interactive: false,
-      renderer: canvasRenderer,
+      renderer: linesRenderer,
       style: palette.border
     });
 
-    roadsLayer = L.geoJSON(data[4], {
-      interactive: false,
-      renderer: canvasRenderer,
-      style: roadStyle
-    });
-
-    majorLabels = L.geoJSON(data[2], {
+    majorLabels = wrappedGeoJson(data[2], {
       filter: function (f) { return (f.properties.labelrank || 9) <= 3; },
       pointToLayer: labelMarker
     });
-    minorLabels = L.geoJSON(data[2], {
+    minorLabels = wrappedGeoJson(data[2], {
       filter: function (f) { return (f.properties.labelrank || 9) > 3; },
       pointToLayer: labelMarker
     });
 
-    countriesLayer = L.geoJSON(data[0], {
-      style: palette.land,
+    countriesLayer = wrappedGeoJson(data[0], {
+      style: countryStyles().land,
       onEachFeature: function (feature, layer) {
         layer.bindTooltip(feature.properties.name_fr || feature.properties.name, {
           sticky: true,
@@ -353,9 +1070,11 @@
         layer.on({
           click: function () { selectLayer(layer); },
           mouseover: function () {
-            if (layer !== selectedLayer) layer.setStyle({ weight: 1.6, fillColor: theme === 'day' ? '#c4dcee' : '#2b4760' });
+            if (layer !== selectedLayer) layer.setStyle(countryStyles().hover);
           },
-          mouseout: function () { if (layer !== selectedLayer) layer.setStyle(THEMES[theme].land); }
+          mouseout: function () {
+            if (layer !== selectedLayer) layer.setStyle(countryStyles().land);
+          }
         });
       }
     }).addTo(map);
@@ -370,7 +1089,7 @@
 
     map.attributionControl.addAttribution('Données : Natural Earth');
     updateVisibility();
-    setStatus(data[0].features.length + ' pays · ' + data[4].features.length + ' routes chargées.', 'ok');
+    setStatus(data[0].features.length + ' pays chargés.', 'ok');
   }).catch(function (error) {
     setStatus('Impossible de charger les données. Lancez le serveur local (voir README) — ' + error.message, 'error');
   });

@@ -1,13 +1,13 @@
-"""Build the GeoLan datasets and QGIS projects with PyQGIS (QGIS 4.x).
+"""Build the GoTrre datasets and QGIS projects with PyQGIS (QGIS 4.x).
 
 Run with:
-  "C:\\Program Files\\QGIS 4.2.2\\bin\\python-qgis.bat" scripts\\build_geolan.py
+  "C:\\Program Files\\QGIS 4.2.2\\bin\\python-qgis.bat" scripts\\build_gotrre.py
 
 Outputs:
-  data/geolan.gpkg              countries, borders, labels, roads, coastline
+  data/gotrre.gpkg              countries, borders, labels, roads, coastline
   data/geojson/*.geojson        web/mobile friendly exports (WGS84)
-  qgis/GeoLan.qgz               day theme
-  qgis/GeoLan_Night.qgz         night theme
+  qgis/GoTrre.qgz               day theme
+  qgis/GoTrre_Night.qgz         night theme
 """
 
 from __future__ import annotations
@@ -44,10 +44,10 @@ ROOT = Path(__file__).resolve().parents[1]
 COUNTRIES_SOURCE = ROOT / "data" / "source" / "ne_110m_admin_0_countries.geojson"
 ROADS_SOURCE = ROOT / "data" / "source" / "ne_10m_roads.geojson"
 COASTLINE_SOURCE = ROOT / "data" / "source" / "ne_50m_coastline.geojson"
-GPKG = ROOT / "data" / "geolan.gpkg"
+GPKG = ROOT / "data" / "gotrre.gpkg"
 GEOJSON_DIR = ROOT / "data" / "geojson"
-QGZ_DAY = ROOT / "qgis" / "GeoLan.qgz"
-QGZ_NIGHT = ROOT / "qgis" / "GeoLan_Night.qgz"
+QGZ_DAY = ROOT / "qgis" / "GoTrre.qgz"
+QGZ_NIGHT = ROOT / "qgis" / "GoTrre_Night.qgz"
 
 COUNTRY_FIELDS = [
     ("name", QVariant.String),
@@ -79,7 +79,7 @@ COASTLINE_FIELDS = [
 
 THEMES = {
     "day": {
-        "title": "GeoLan - Carte du monde (jour)",
+        "title": "GoTrre - Carte du monde (jour)",
         "background": "#eaf3fb",
         "land": "#d9e8f5",
         "land_outline": "#9fb6c9",
@@ -90,21 +90,21 @@ THEMES = {
         "label_buffer": "#ffffff",
     },
     "night": {
-        "title": "GeoLan - Carte du monde (nuit)",
-        "background": "#08111c",
-        "land": "#1d2b3a",
-        "land_outline": "#3d5a73",
-        "coast": "#8fc4e8",
-        "border": "#5d8aa8",
-        "road": "#f0b35a",
-        "label": "#e8f2fa",
-        "label_buffer": "#0b1622",
+        "title": "GoTrre - Carte du monde (nuit)",
+        "background": "#141414",
+        "land": "#2b2b2b",
+        "land_outline": "#4d4d4d",
+        "coast": "#ffffff",
+        "border": "#9a9a9a",
+        "road": "#c9c9c9",
+        "label": "#ffffff",
+        "label_buffer": "#1a1a1a",
     },
 }
 
 
 def log(message: str) -> None:
-    print("[GeoLan] " + message, flush=True)
+    print("[GoTrre] " + message, flush=True)
 
 
 def memory_layer(geometry: str, name: str, fields: list[tuple[str, object]]) -> QgsVectorLayer:

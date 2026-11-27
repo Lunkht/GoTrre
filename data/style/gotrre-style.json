@@ -1,6 +1,6 @@
 {
   "version": 8,
-  "name": "GeoLan Vector (jour)",
+  "name": "GoTrre Vector (jour)",
   "glyphs": "http://localhost:8080/glyphs/{fontstack}/{range}.pbf",
   "sources": {
     "world": {

@@ -1,4 +1,4 @@
-"""Serve the GeoLan MBTiles as XYZ vector tiles plus the local demo app.
+"""Serve the GoTrre MBTiles as XYZ vector tiles plus the local demo app.
 
 Usage (from the project root):
   "C:\Program Files\QGIS 4.2.2\bin\python-qgis.bat" scripts\mbtiles_server.py
@@ -20,7 +20,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MBTILES = ROOT / "data" / "mbtiles" / "geolan-world.mbtiles"
+DEFAULT_MBTILES = (
+    ROOT / "data" / "mbtiles" / "gotrre-world.mbtiles"
+    if (ROOT / "data" / "mbtiles" / "gotrre-world.mbtiles").is_file()
+    else ROOT / "data" / "mbtiles" / "geolan-world.mbtiles"
+)
 DEFAULT_APP = ROOT / "app"
 
 mimetypes.add_type("application/x-protobuf", ".pbf")
@@ -65,7 +69,7 @@ class TileHandler(SimpleHTTPRequestHandler):
                 pass
             payload = {
                 "tilejson": "3.0.0",
-                "name": self.metadata.get("name", "geolan"),
+                "name": self.metadata.get("name", "gotrre"),
                 "description": self.metadata.get("description", ""),
                 "attribution": "Natural Earth (public domain)",
                 "tiles": [self._base_url() + "/tiles/{z}/{x}/{y}.pbf"],
@@ -123,19 +127,19 @@ class TileHandler(SimpleHTTPRequestHandler):
         if path in ("/style.json", "/style-night.json"):
             night = path == "/style-night.json"
             colors = {
-                "ocean": "#08111c" if night else "#eaf3fb",
-                "land": "#1d2b3a" if night else "#d9e8f5",
-                "land_outline": "#3d5a73" if night else "#9fb6c9",
-                "coast": "#8fc4e8" if night else "#2f5f82",
-                "border": "#5d8aa8" if night else "#4d7799",
-                "road": "#f0b35a" if night else "#d9822b",
-                "road_casing": "#6b4a1e" if night else "#8a4f16",
-                "label": "#e8f2fa" if night else "#163247",
-                "halo": "#0b1622" if night else "#ffffff",
+                "ocean": "#141414" if night else "#eaf3fb",
+                "land": "#2b2b2b" if night else "#d9e8f5",
+                "land_outline": "#4d4d4d" if night else "#9fb6c9",
+                "coast": "#ffffff" if night else "#2f5f82",
+                "border": "#9a9a9a" if night else "#4d7799",
+                "road": "#c9c9c9" if night else "#d9822b",
+                "road_casing": "#4d4d4d" if night else "#8a4f16",
+                "label": "#ffffff" if night else "#163247",
+                "halo": "#1a1a1a" if night else "#ffffff",
             }
             payload = {
                 "version": 8,
-                "name": "GeoLan Vector" + (" Night" if night else ""),
+                "name": "GoTrre Vector" + (" Night" if night else ""),
                 "glyphs": self._base_url() + "/glyphs/{fontstack}/{range}.pbf",
                 "sources": {"world": {"type": "vector", "url": self._base_url() + "/tiles.json"}},
                 "layers": [
@@ -194,7 +198,7 @@ def main() -> int:
     handler = partial(TileHandler, directory=str(args.app))
 
     server = ThreadingHTTPServer((args.host, args.port), handler)
-    print(f"GeoLan : http://{args.host}:{args.port}/index.html")
+    print(f"GoTrre : http://{args.host}:{args.port}/index.html")
     print(f"Mode vectoriel : http://{args.host}:{args.port}/maplibre.html")
     print(f"TileJSON : http://{args.host}:{args.port}/tiles.json")
     try:

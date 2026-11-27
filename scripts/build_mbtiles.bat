@@ -1,8 +1,8 @@
 @echo off
-REM Regenerates data\mbtiles\geolan-world.mbtiles from data\geolan.gpkg
+REM Regenerates data\mbtiles\gotrre-world.mbtiles from data\gotrre.gpkg
 set QGISBIN=C:\Program Files\QGIS 4.2.2\bin
 set ROOT=%~dp0..
-if exist "%ROOT%\data\mbtiles\geolan-world.mbtiles" del /q "%ROOT%\data\mbtiles\geolan-world.mbtiles"
-"%QGISBIN%\ogr2ogr.exe" -f MVT "%ROOT%\data\mbtiles\geolan-world.mbtiles" "%ROOT%\data\geolan.gpkg" countries borders labels roads coastline -dsco FORMAT=MBTILES -dsco NAME=geolan -dsco DESCRIPTION="GeoLan - pays, frontieres, routes et noms (Natural Earth)" -dsco MINZOOM=0 -dsco MAXZOOM=7 -dsco COMPRESS=YES -dsco SIMPLIFICATION=2 -t_srs EPSG:3857
+if exist "%ROOT%\data\mbtiles\gotrre-world.mbtiles" del /q "%ROOT%\data\mbtiles\gotrre-world.mbtiles"
+"%QGISBIN%\ogr2ogr.exe" -f MVT "%ROOT%\data\mbtiles\gotrre-world.mbtiles" "%ROOT%\data\gotrre.gpkg" countries borders labels roads coastline -dsco FORMAT=MBTILES -dsco NAME=gotrre -dsco DESCRIPTION="GoTrre - pays, frontieres, routes et noms (Natural Earth)" -dsco MINZOOM=0 -dsco MAXZOOM=7 -dsco COMPRESS=YES -dsco SIMPLIFICATION=2 -t_srs EPSG:3857
 echo.
-echo Tuiles regenerees dans %ROOT%\data\mbtiles\geolan-world.mbtiles
+echo Tuiles regenerees dans %ROOT%\data\mbtiles\gotrre-world.mbtiles
