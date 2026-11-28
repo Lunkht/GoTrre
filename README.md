@@ -91,7 +91,7 @@ Le serveur Python expose :
 
 ## 3. Ouvrir la carte dans QGIS
 
-Ouvre `qgis\GoTrre.qgz` (jour) ou `qgis\GoTrre_Night.qgz` (nuit) avec QGIS 4.2.2. Les projets contiennent les 5 couches, les styles de tracé (côtes plus marquées, frontières fines, routes orangées) et les étiquettes avec halo. Projection Web Mercator, réexportable via les scripts.
+Ouvre `qgis\GoTrre.qgz` (jour) ou `qgis\GoTrre_Night.qgz` (nuit) avec QGIS 4.2.2. Les projets contiennent les 5 couches, les styles de tracé (côtes plus marquées, frontières fines, routes vertes) et les étiquettes avec halo. Projection Web Mercator, réexportable via les scripts.
 
 ---
 

@@ -11,10 +11,10 @@
     day: {
       land: { color: '#9fb6c9', weight: 0.8, opacity: 1, fillColor: '#d9e8f5', fillOpacity: 1 },
       hover: { weight: 1.6, fillColor: '#c4dcee' },
-      highlight: { color: '#b3541e', weight: 2, fillColor: '#f6c89a', fillOpacity: 0.85 },
+      highlight: { color: '#1f7d51', weight: 2, fillColor: '#9ed9bd', fillOpacity: 0.85 },
       border: { color: '#4d7799', weight: 0.9, opacity: 0.95 },
       coast: { color: '#2f5f82', weight: 1.6, opacity: 1 },
-      position: '#d9472f'
+      position: '#2aa06a'
     },
     night: {
       land: { color: '#4d4d4d', weight: 0.8, opacity: 1, fillColor: '#2b2b2b', fillOpacity: 1 },
@@ -98,7 +98,7 @@
   };
 
   const ROAD_PALETTES = {
-    day: { casing: 'rgba(120, 66, 18, 0.55)', r3: '#e0771a', r2: '#ee9f45', r1: '#f2b977', r0: '#c9a77c', ferry: '#2f78b5' },
+    day: { casing: 'rgba(31, 125, 81, 0.55)', r3: '#2aa06a', r2: '#4dbb82', r1: '#7ed0a4', r0: '#b6dfc8', ferry: '#2f78b5' },
     night: { casing: 'rgba(0, 0, 0, 0.7)', r3: '#ffffff', r2: '#d2d2d2', r1: '#9c9c9c', r0: '#777777', ferry: '#bdbdbd' },
     satellite: { casing: 'rgba(0, 0, 0, 0.6)', r3: '#ffc15a', r2: '#ffe3a8', r1: '#ffffff', r0: '#e8e8e8', ferry: '#7cc4ff' }
   };
@@ -504,7 +504,7 @@
         highlight: Object.assign({ stroke: true, fill: true }, palette.land, palette.highlight)
       };
     }
-    const accent = prefs.base === 'satellite' ? '#ffd27a' : (theme === 'night' ? '#ffffff' : '#b3541e');
+    const accent = prefs.base === 'satellite' ? '#ffd27a' : (theme === 'night' ? '#ffffff' : '#1f7d51');
     return {
       land: { stroke: false, fill: true, fillColor: accent, fillOpacity: 0 },
       hover: { stroke: false, fill: true, fillColor: accent, fillOpacity: 0.14 },
@@ -1232,7 +1232,7 @@
     const group = L.layerGroup();
     const line = L.polyline(coordinates.map(function (c) { return [c[1], c[0]]; }), {
       pane: 'routePane',
-      color: '#b23a3a',
+      color: '#2aa06a',
       weight: 5,
       opacity: 0.92,
       lineCap: 'round',
@@ -1245,7 +1245,7 @@
       radius: 5,
       color: '#ffffff',
       weight: 2,
-      fillColor: '#b23a3a',
+      fillColor: '#2aa06a',
       fillOpacity: 1
     }).bindTooltip('Départ', { permanent: true, direction: 'top' }).addTo(group);
 
@@ -1253,7 +1253,7 @@
       radius: 6,
       color: '#ffffff',
       weight: 2,
-      fillColor: '#b23a3a',
+      fillColor: '#2aa06a',
       fillOpacity: 1
     }).bindTooltip(destination.name, { permanent: true, direction: 'top' }).addTo(group);
 

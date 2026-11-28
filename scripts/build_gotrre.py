@@ -85,7 +85,7 @@ THEMES = {
         "land_outline": "#9fb6c9",
         "coast": "#2f5f82",
         "border": "#4d7799",
-        "road": "#d9822b",
+        "road": "#2f8f5b",
         "label": "#163247",
         "label_buffer": "#ffffff",
     },

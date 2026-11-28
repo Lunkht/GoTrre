@@ -132,8 +132,8 @@ class TileHandler(SimpleHTTPRequestHandler):
                 "land_outline": "#4d4d4d" if night else "#9fb6c9",
                 "coast": "#ffffff" if night else "#2f5f82",
                 "border": "#9a9a9a" if night else "#4d7799",
-                "road": "#c9c9c9" if night else "#d9822b",
-                "road_casing": "#4d4d4d" if night else "#8a4f16",
+                "road": "#c9c9c9" if night else "#2f8f5b",
+                "road_casing": "#4d4d4d" if night else "#155f3d",
                 "label": "#ffffff" if night else "#163247",
                 "halo": "#1a1a1a" if night else "#ffffff",
             }
