@@ -103,15 +103,15 @@
     satellite: { casing: 'rgba(0, 0, 0, 0.6)', r3: '#ffc15a', r2: '#ffe3a8', r1: '#ffffff', r0: '#e8e8e8', ferry: '#7cc4ff' }
   };
 
-  const LOCAL_ROADS_MIN_ZOOM = 3;
+  const LOCAL_ROADS_MIN_ZOOM = 2;
   const LOCAL_ROADS_NATIVE_MAX_ZOOM = 10;
-  const LOCAL_ROADS_MAX_ZOOM = 11;
+  const LOCAL_ROADS_MAX_ZOOM = 19;
   const VT_EXTENT = 4096;
 
   const DEFAULT_PREFS = {
     base: 'local',
     roads: true,
-    roadSource: 'esri',
+    roadSource: 'local',
     roadOpacity: 100,
     labels: true,
     borders: true,
@@ -238,8 +238,16 @@
   const routeClearBtn = byId('route-clear');
   const routeModeBtns = Array.prototype.slice.call(document.querySelectorAll('.route-mode'));
   const menuToggleBtn = byId('menu-toggle');
+  const sidebarCloseBtn = byId('sidebar-close');
   const menuBackdropEl = byId('menu-backdrop');
   const sidebarEl = byId('sidebar');
+  const sidebarPinToggle = byId('sidebar-pin-toggle');
+  const menuMainEl = byId('menu-main');
+  const menuSubviewEl = byId('menu-subview');
+  const subviewTitleEl = byId('subview-title');
+  const subviewBackBtn = byId('subview-back');
+  const infoCardEl = byId('info-card');
+  const infoSaveBtn = byId('info-save');
   const baseButtons = Array.prototype.slice.call(document.querySelectorAll('.basemap-option'));
 
   const layerRows = {
@@ -452,6 +460,7 @@
     menuToggleBtn.title = open ? 'Fermer le menu' : 'Ouvrir le menu';
     sidebarEl.setAttribute('aria-hidden', String(!open));
     if ('inert' in sidebarEl) sidebarEl.inert = !open;
+    if (sidebarPinToggle) sidebarPinToggle.checked = open;
     if (persist && !mobileQuery.matches) {
       storageSet('gotrre-menu', open ? 'open' : 'closed');
     }
@@ -468,6 +477,12 @@
   }
 
   menuToggleBtn.addEventListener('click', toggleMenu);
+  if (sidebarCloseBtn) {
+    sidebarCloseBtn.addEventListener('click', function () {
+      setMenuOpen(false, true);
+      menuToggleBtn.focus();
+    });
+  }
   menuBackdropEl.addEventListener('click', function () { setMenuOpen(false, false); });
 
   document.addEventListener('keydown', function (event) {
@@ -475,9 +490,16 @@
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
     if (event.key === 'm' || event.key === 'M') {
       toggleMenu();
-    } else if (event.key === 'Escape' && isMenuOpen()) {
-      setMenuOpen(false, false);
-      menuToggleBtn.focus();
+    } else if (event.key === 'Escape') {
+      if (addingPlace) {
+        setAddingPlace(false);
+        setStatus('Ajout de lieu annulé.');
+      } else if (menuSubviewEl && !menuSubviewEl.hidden) {
+        closeSubview();
+      } else if (isMenuOpen()) {
+        setMenuOpen(false, false);
+        menuToggleBtn.focus();
+      }
     }
   });
 
@@ -644,9 +666,10 @@
     const palette = roadPalette();
     const buckets = { 3: [], 2: [], 1: [], 0: [], ferry: [] };
 
+    const effectiveZoom = Math.max(zoom, 3);
     tileData.features.forEach(function (feature) {
       const props = feature.tags || {};
-      if (props.min_zoom != null && props.min_zoom > zoom) return;
+      if (props.min_zoom != null && props.min_zoom > effectiveZoom) return;
       const rank = Object.prototype.hasOwnProperty.call(ROAD_RANKS, props.type) ? ROAD_RANKS[props.type] : 1;
       const bucket = rank < 0 ? buckets.ferry : buckets[rank];
       eachLine(feature.geometry, function (line) { bucket.push(line); });
@@ -709,12 +732,21 @@
 
     const opacity = prefs.roadOpacity / 100;
 
-    if (prefs.roadSource === 'esri') {
+    if (prefs.roadSource === 'esri' && navigator.onLine !== false) {
       const source = ROAD_SOURCES.esri;
+      let fellBack = false;
       roadsLayer = watchTiles(L.tileLayer(source.url, Object.assign({
         pane: 'roadsPane',
         opacity: opacity
       }, source.options))).addTo(map);
+      roadsLayer.on('tileerror', function () {
+        if (fellBack || token !== roadsToken) return;
+        fellBack = true;
+        prefs.roadSource = 'local';
+        savePrefs();
+        updateControls();
+        applyRoads();
+      });
       return;
     }
 
@@ -802,7 +834,7 @@
 
     let roadsHint = '';
     if (!avail.roads) roadsHint = 'Déjà incluses dans le fond « Plan ».';
-    else if (prefs.roadSource === 'local') roadsHint = 'Routes principales Natural Earth, visibles du zoom 3 au zoom 11.';
+    else if (prefs.roadSource === 'local') roadsHint = 'Routes principales Natural Earth (hors ligne), visibles à tous les zooms.';
     setRow('roads', avail.roads, roadsHint);
     roadsSourceEl.value = prefs.roadSource;
     roadsSourceEl.disabled = !avail.roads || !prefs.roads;
@@ -828,6 +860,10 @@
     if (!BASES[key] || key === prefs.base) return;
     if (prefs.base !== 'satellite') lastBase = prefs.base;
     prefs.base = key;
+    if (key === 'local') {
+      prefs.roads = true;
+      prefs.roadSource = 'local';
+    }
     savePrefs();
     applyAllLayers();
     updateControls();
@@ -897,6 +933,7 @@
   /* ------------------------------------------------------------------ */
 
   function showCountryInfo(properties, latlng) {
+    infoCardEl.hidden = false;
     byId('info-details').hidden = false;
     byId('info-hint').hidden = true;
     byId('info-title').textContent = properties.name_fr || properties.name || 'Pays';
@@ -917,6 +954,7 @@
   }
 
   function showPlaceInfo(place) {
+    infoCardEl.hidden = false;
     byId('info-details').hidden = false;
     byId('info-hint').hidden = true;
     byId('info-title').textContent = place.label || place.name;
@@ -951,6 +989,7 @@
     byId('route-hint').textContent = hint ||
       'Itinéraire depuis votre position jusqu’à la destination sélectionnée.';
     routeResultEl.textContent = '';
+    updateInfoSaveButton();
   }
 
   function labelPointFor(props) {
@@ -983,6 +1022,7 @@
       const center = layer.getBounds().getCenter();
       showCountryInfo(layer.feature.properties, center);
       setCountryDestination(layer.feature.properties, center);
+      recordRecent(layer.feature.properties.name_fr || layer.feature.properties.name, center.lat, center.lng, 5);
     }
   }
 
@@ -1094,6 +1134,7 @@
       clearCountrySelection();
       setDestination(place.name, place.lat, place.lng);
       showPlaceInfo(place);
+      recordRecent(place.label || place.name, place.lat, place.lng, place.zoom);
       map.flyTo([place.lat, place.lng], place.zoom, { duration: 0.8 });
       setStatus('Lieu trouvé : ' + place.label, 'ok', true);
       if (mobileQuery.matches) setMenuOpen(false, false);
@@ -1341,8 +1382,8 @@
   }
 
   function openRouteAssistant() {
-    if (mobileQuery.matches && !isMenuOpen()) setMenuOpen(true, false);
-    routeCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!isMenuOpen()) setMenuOpen(true, false);
+    openSubview('route', 'Vos trajets');
     routeCard.classList.add('attention');
     setTimeout(function () { routeCard.classList.remove('attention'); }, 1600);
 
@@ -1360,6 +1401,333 @@
       setStatus('Assistance de trajet prête.', null, true);
     }
   }
+
+  /* ------------------------------------------------------------------ */
+  /*  Menu simplifié : sous-vues, enregistrés, récents, repères, partage*/
+  /* ------------------------------------------------------------------ */
+
+  const SAVED_KEY = 'gotrre-saved';
+  const RECENT_KEY = 'gotrre-recent';
+  const PINS_KEY = 'gotrre-pins';
+
+  const VIEW_TITLES = {
+    saved: 'Enregistré',
+    recent: 'Récents',
+    contributions: 'Vos contributions',
+    route: 'Vos trajets',
+    layers: 'Fonds et couches',
+    share: 'Partager ou intégrer',
+    tips: 'Conseils et astuces',
+    help: 'Obtenir de l\'aide',
+    settings: 'Paramètres'
+  };
+
+  function readList(key) {
+    try {
+      const parsed = JSON.parse(storageGet(key) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeList(key, list) {
+    storageSet(key, JSON.stringify(list));
+  }
+
+  let savedPlaces = readList(SAVED_KEY);
+  let recentPlaces = readList(RECENT_KEY);
+  let customPins = readList(PINS_KEY);
+  let customPinsLayer = L.layerGroup().addTo(map);
+  let addingPlace = false;
+
+  function placeKey(item) {
+    return (item.name || '') + '@' + Number(item.lat).toFixed(3) + ',' + Number(item.lng).toFixed(3);
+  }
+
+  function isSavedDestination(dest) {
+    if (!dest) return false;
+    const key = placeKey(dest);
+    return savedPlaces.some(function (item) { return placeKey(item) === key; });
+  }
+
+  function updateInfoSaveButton() {
+    if (!infoSaveBtn) return;
+    const saved = isSavedDestination(selectedDestination);
+    infoSaveBtn.textContent = saved ? '★ Enregistré' : '☆ Enregistrer';
+  }
+
+  function flyToPlace(item) {
+    const zoom = item.zoom || Math.max(map.getZoom(), 6);
+    setDestination(item.name, item.lat, item.lng);
+    map.flyTo([item.lat, item.lng], zoom, { duration: 0.8 });
+    setStatus('Lieu affiché : ' + item.name, 'ok', true);
+    if (mobileQuery.matches) setMenuOpen(false, false);
+  }
+
+  function renderPlaceList(listEl, emptyEl, items, onRemove) {
+    listEl.innerHTML = '';
+    if (emptyEl) emptyEl.hidden = items.length > 0;
+    items.forEach(function (item, idx) {
+      const li = document.createElement('li');
+      li.className = 'place-item';
+
+      const goBtn = document.createElement('button');
+      goBtn.type = 'button';
+      goBtn.className = 'place-item-go';
+      goBtn.innerHTML = '<strong>' + escapeHtml(item.name) + '</strong>' +
+        '<small>' + Number(item.lat).toFixed(2) + '°, ' + Number(item.lng).toFixed(2) + '°</small>';
+      goBtn.addEventListener('click', function () { flyToPlace(item); });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'place-item-del';
+      delBtn.title = 'Supprimer';
+      delBtn.setAttribute('aria-label', 'Supprimer ' + item.name);
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', function () { onRemove(idx); });
+
+      li.appendChild(goBtn);
+      li.appendChild(delBtn);
+      listEl.appendChild(li);
+    });
+  }
+
+  function refreshSavedUI() {
+    const countEl = byId('saved-count');
+    countEl.textContent = String(savedPlaces.length);
+    countEl.hidden = savedPlaces.length === 0;
+    updateInfoSaveButton();
+    renderPlaceList(byId('saved-list'), byId('saved-empty'), savedPlaces, function (idx) {
+      savedPlaces.splice(idx, 1);
+      writeList(SAVED_KEY, savedPlaces);
+      refreshSavedUI();
+    });
+  }
+
+  function refreshRecentUI() {
+    const btn = byId('menu-recent-btn');
+    const countEl = byId('recent-count');
+    btn.disabled = recentPlaces.length === 0;
+    countEl.textContent = String(recentPlaces.length);
+    countEl.hidden = recentPlaces.length === 0;
+    renderPlaceList(byId('recent-list'), null, recentPlaces, function (idx) {
+      recentPlaces.splice(idx, 1);
+      writeList(RECENT_KEY, recentPlaces);
+      refreshRecentUI();
+    });
+  }
+
+  function recordRecent(name, lat, lng, zoom) {
+    if (!name || !isFinite(lat) || !isFinite(lng)) return;
+    const entry = { name: name, lat: Number(lat), lng: wrapLng(lng), zoom: zoom || 6 };
+    const key = placeKey(entry);
+    recentPlaces = [entry].concat(recentPlaces.filter(function (item) { return placeKey(item) !== key; })).slice(0, 15);
+    writeList(RECENT_KEY, recentPlaces);
+    refreshRecentUI();
+  }
+
+  function renderCustomPins() {
+    customPinsLayer.clearLayers();
+    customPins.forEach(function (pin) {
+      L.marker([pin.lat, pin.lng], { title: pin.name })
+        .bindPopup('<strong>' + escapeHtml(pin.name) + '</strong><br>' +
+          pin.lat.toFixed(4) + '°, ' + pin.lng.toFixed(4) + '°')
+        .on('click', function () { setDestination(pin.name, pin.lat, pin.lng); })
+        .addTo(customPinsLayer);
+    });
+    renderPlaceList(byId('contrib-list'), byId('contrib-empty'), customPins, function (idx) {
+      customPins.splice(idx, 1);
+      writeList(PINS_KEY, customPins);
+      renderCustomPins();
+    });
+  }
+
+  function setAddingPlace(active) {
+    addingPlace = active;
+    appEl.classList.toggle('adding-place', active);
+  }
+
+  function shareUrlForView(lat, lng, zoom) {
+    const base = window.location.href.split('#')[0];
+    return base + '#' + Math.round(zoom) + '/' + Number(lat).toFixed(4) + '/' + Number(lng).toFixed(4);
+  }
+
+  function copyText(text, okMessage) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        setStatus(okMessage, 'ok', true);
+      }).catch(function () {
+        setStatus('Texte prêt à copier.', 'ok', true);
+      });
+    } else {
+      setStatus('Copie manuelle requise dans le champ.', null, true);
+    }
+  }
+
+  function populateShareInputs() {
+    const center = map.getCenter();
+    const url = shareUrlForView(center.lat, center.lng, map.getZoom());
+    byId('share-link-input').value = url;
+    byId('share-embed-input').value =
+      '<iframe src="' + url + '" width="600" height="450" style="border:0;" loading="lazy"></iframe>';
+  }
+
+  function openSubview(viewId, title) {
+    const panes = menuSubviewEl.querySelectorAll('.subview-pane');
+    panes.forEach(function (pane) {
+      pane.hidden = pane.dataset.pane !== viewId;
+    });
+    subviewTitleEl.textContent = title || VIEW_TITLES[viewId] || 'Détails';
+    menuMainEl.hidden = true;
+    menuSubviewEl.hidden = false;
+    if (viewId === 'share') populateShareInputs();
+    if (viewId === 'saved') refreshSavedUI();
+    if (viewId === 'recent') refreshRecentUI();
+    if (viewId === 'contributions') renderCustomPins();
+  }
+
+  function closeSubview() {
+    menuSubviewEl.hidden = true;
+    menuMainEl.hidden = false;
+  }
+
+  Array.prototype.slice.call(menuMainEl.querySelectorAll('[data-view]')).forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      openSubview(btn.dataset.view, VIEW_TITLES[btn.dataset.view]);
+    });
+  });
+
+  subviewBackBtn.addEventListener('click', closeSubview);
+
+  sidebarPinToggle.addEventListener('change', function () {
+    setMenuOpen(sidebarPinToggle.checked, true);
+  });
+
+  infoSaveBtn.addEventListener('click', function () {
+    if (!selectedDestination) return;
+    const key = placeKey(selectedDestination);
+    if (isSavedDestination(selectedDestination)) {
+      savedPlaces = savedPlaces.filter(function (item) { return placeKey(item) !== key; });
+      setStatus('Retiré des lieux enregistrés.', null, true);
+    } else {
+      savedPlaces.unshift({
+        name: selectedDestination.name,
+        lat: selectedDestination.lat,
+        lng: selectedDestination.lng,
+        zoom: Math.max(map.getZoom(), 6)
+      });
+      setStatus('Lieu enregistré : ' + selectedDestination.name, 'ok', true);
+    }
+    writeList(SAVED_KEY, savedPlaces);
+    refreshSavedUI();
+  });
+
+  byId('recent-clear').addEventListener('click', function () {
+    recentPlaces = [];
+    writeList(RECENT_KEY, recentPlaces);
+    refreshRecentUI();
+    closeSubview();
+  });
+
+  function startAddPlace() {
+    setAddingPlace(true);
+    if (mobileQuery.matches) setMenuOpen(false, false);
+    setStatus('Cliquez sur la carte pour placer votre repère (Échap pour annuler).', null, true);
+  }
+
+  byId('menu-add-place').addEventListener('click', startAddPlace);
+  byId('contrib-add-btn').addEventListener('click', startAddPlace);
+
+  map.on('click', function (event) {
+    if (!addingPlace) return;
+    setAddingPlace(false);
+    const name = window.prompt('Nom du lieu à ajouter :', 'Mon repère');
+    if (!name || !name.trim()) {
+      setStatus('Ajout de lieu annulé.');
+      return;
+    }
+    const pin = {
+      name: name.trim(),
+      lat: Number(event.latlng.lat.toFixed(5)),
+      lng: wrapLng(event.latlng.lng),
+      zoom: Math.max(map.getZoom(), 9)
+    };
+    customPins.unshift(pin);
+    writeList(PINS_KEY, customPins);
+    renderCustomPins();
+    setDestination(pin.name, pin.lat, pin.lng);
+    setStatus('Repère ajouté : ' + pin.name, 'ok', true);
+  });
+
+  byId('menu-share-pos').addEventListener('click', function () {
+    const pos = lastPosition
+      ? { lat: lastPosition.coords.latitude, lng: lastPosition.coords.longitude, zoom: Math.max(map.getZoom(), 11) }
+      : { lat: map.getCenter().lat, lng: map.getCenter().lng, zoom: map.getZoom() };
+    const url = shareUrlForView(pos.lat, pos.lng, pos.zoom);
+    copyText(url, 'Lien de position copié dans le presse-papiers.');
+  });
+
+  byId('menu-theme-toggle').addEventListener('click', function () {
+    applyTheme(theme === 'day' ? 'night' : 'day', true);
+    setStatus('Thème ' + (theme === 'night' ? 'nuit' : 'jour') + ' activé.', 'ok', true);
+  });
+
+  byId('menu-print').addEventListener('click', function () {
+    window.print();
+  });
+
+  byId('share-copy-link').addEventListener('click', function () {
+    const input = byId('share-link-input');
+    input.select();
+    copyText(input.value, 'Lien de la carte copié.');
+  });
+
+  byId('share-copy-embed').addEventListener('click', function () {
+    const input = byId('share-embed-input');
+    input.select();
+    copyText(input.value, 'Code HTML d’intégration copié.');
+  });
+
+  byId('settings-offline-roads').addEventListener('click', function () {
+    prefs.base = 'local';
+    prefs.roads = true;
+    prefs.roadSource = 'local';
+    savePrefs();
+    applyAllLayers();
+    updateControls();
+    if (map.getZoom() < LOCAL_ROADS_MIN_ZOOM) map.setZoom(LOCAL_ROADS_MIN_ZOOM);
+    setStatus('Mode hors ligne activé avec les routes Natural Earth.', 'ok', true);
+  });
+
+  byId('settings-clear-data').addEventListener('click', function () {
+    savedPlaces = [];
+    recentPlaces = [];
+    customPins = [];
+    writeList(SAVED_KEY, savedPlaces);
+    writeList(RECENT_KEY, recentPlaces);
+    writeList(PINS_KEY, customPins);
+    refreshSavedUI();
+    refreshRecentUI();
+    renderCustomPins();
+    setStatus('Historique et lieux enregistrés effacés.', 'ok', true);
+  });
+
+  // Restaure la vue si un lien partagé (#zoom/lat/lng) est présent dans l'URL.
+  (function restoreHashView() {
+    const match = window.location.hash.match(/^#(\d+)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)$/);
+    if (!match) return;
+    const z = Number(match[1]);
+    const lat = Number(match[2]);
+    const lng = Number(match[3]);
+    if (isFinite(z) && isFinite(lat) && isFinite(lng)) {
+      map.setView([lat, lng], Math.min(19, Math.max(1, z)));
+    }
+  })();
+
+  refreshSavedUI();
+  refreshRecentUI();
+  renderCustomPins();
 
   /* ------------------------------------------------------------------ */
   /*  Événements                                                        */
@@ -1392,6 +1760,11 @@
 
   window.addEventListener('offline', function () {
     setStatus('Hors ligne : seul le fond « Carte » reste disponible.', 'error');
+    if (prefs.roads && prefs.roadSource !== 'local') {
+      prefs.roadSource = 'local';
+      updateControls();
+      applyRoads();
+    }
   });
   window.addEventListener('online', function () {
     setStatus('Connexion rétablie.', 'ok');
