@@ -111,7 +111,7 @@
   const DEFAULT_PREFS = {
     base: 'local',
     roads: true,
-    roadSource: 'local',
+    roadSource: 'esri',
     roadOpacity: 100,
     labels: true,
     borders: true,
